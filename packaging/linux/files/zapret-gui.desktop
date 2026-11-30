@@ -8,5 +8,5 @@ Comment[ru]=Графическая оболочка для zapret (nfqws)
 Exec=zapret-gui
 Icon=zapret-gui
 Terminal=false
-Categories=Network;Utility;
+Categories=Network;
 Keywords=zapret;dpi;bypass;telegram;
