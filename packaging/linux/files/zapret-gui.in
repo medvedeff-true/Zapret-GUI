@@ -1,2 +1,2 @@
 #!/bin/sh
-exec @PYTHON@ -I -c 'import sys; sys.path[:0] = ["@SHAREDIR@/vendor", "@SHAREDIR@"]; from zapret_gui_linux.__main__ import main; sys.exit(main())' "$@"
+exec @PYTHON@ -IB -c 'import sys; sys.path[:0] = ["@SHAREDIR@/vendor", "@SHAREDIR@"]; from zapret_gui_linux.__main__ import main; sys.exit(main())' "$@"

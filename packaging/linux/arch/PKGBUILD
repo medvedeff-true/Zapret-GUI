@@ -1,0 +1,26 @@
+# Built by tools/build_linux.py; the source tarball is produced by `git archive`.
+pkgname=zapret-gui
+pkgver=${ZAPRET_GUI_VERSION:-0}
+pkgrel=1
+pkgdesc="Graphical front-end for zapret DPI bypass (nfqws)"
+arch=(x86_64)
+url="https://github.com/medvedeff-true/Zapret-GUI"
+license=(LicenseRef-Unspecified MIT)
+depends=(python python-pyqt6 nftables polkit systemd libnetfilter_queue libnfnetlink libmnl zlib)
+makedepends=(gcc make python-pip curl)
+options=(!debug)
+install=zapret-gui.install
+source=("zapret-gui-$pkgver.tar.gz")
+sha256sums=(SKIP)
+
+build() {
+    cd "zapret-gui-$pkgver"
+    packaging/linux/build_nfqws.sh "$srcdir/nfqws"
+    PIP_BREAK_SYSTEM_PACKAGES=1 make -C packaging/linux vendor VENDOR="$srcdir/vendor"
+}
+
+package() {
+    cd "zapret-gui-$pkgver"
+    make -C packaging/linux install DESTDIR="$pkgdir" PREFIX=/usr \
+        NFQWS="$srcdir/nfqws/nfqws" VENDOR="$srcdir/vendor"
+}
