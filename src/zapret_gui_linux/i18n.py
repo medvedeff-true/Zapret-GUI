@@ -1,0 +1,105 @@
+"""Russian/English UI strings."""
+from __future__ import annotations
+
+import locale
+import os
+
+STRINGS: dict[str, dict[str, str]] = {
+    "ru": {
+        "app_title": "Zapret GUI",
+        "strategy": "Стратегия",
+        "enable": "Включить",
+        "disable": "Выключить",
+        "status_on": "Обход включён",
+        "status_off": "Обход выключен",
+        "status_busy": "Подождите…",
+        "cancelled": "Отменено",
+        "error": "Ошибка",
+        "game_filter": "Game Filter",
+        "gf_off": "Выкл",
+        "gf_all": "TCP+UDP",
+        "gf_tcp": "Только TCP",
+        "gf_udp": "Только UDP",
+        "autostart": "Автозапуск при загрузке системы",
+        "lists": "Списки…",
+        "lists_title": "Пользовательские списки",
+        "list-general-user.txt": "Домены — добавить",
+        "list-exclude-user.txt": "Домены — исключить",
+        "ipset-all-user.txt": "IP — добавить",
+        "ipset-exclude-user.txt": "IP — исключить",
+        "save": "Сохранить",
+        "close": "Закрыть",
+        "show": "Показать",
+        "quit": "Выход",
+        "language": "Язык",
+        "no_components": "Системные компоненты Zapret GUI не установлены. Переустановите пакет.",
+        "telegram": "Telegram-режим",
+        "telegram_port": "Порт",
+        "telegram_copy": "Копировать ссылку",
+        "telegram_open": "Открыть в Telegram",
+        "telegram_copied": "Ссылка скопирована",
+        "install_components_q": "Для работы нужно установить системные компоненты (~60 МБ в /opt). Установить?",
+        "uninstall_components": "Удалить системные компоненты",
+        "uninstall_components_q": "Удалить системные компоненты Zapret GUI и остановить обход?",
+        "done": "Готово",
+    },
+    "en": {
+        "app_title": "Zapret GUI",
+        "strategy": "Strategy",
+        "enable": "Enable",
+        "disable": "Disable",
+        "status_on": "Bypass is on",
+        "status_off": "Bypass is off",
+        "status_busy": "Please wait…",
+        "cancelled": "Cancelled",
+        "error": "Error",
+        "game_filter": "Game Filter",
+        "gf_off": "Off",
+        "gf_all": "TCP+UDP",
+        "gf_tcp": "TCP only",
+        "gf_udp": "UDP only",
+        "autostart": "Start on system boot",
+        "lists": "Lists…",
+        "lists_title": "User lists",
+        "list-general-user.txt": "Domains — include",
+        "list-exclude-user.txt": "Domains — exclude",
+        "ipset-all-user.txt": "IP — include",
+        "ipset-exclude-user.txt": "IP — exclude",
+        "save": "Save",
+        "close": "Close",
+        "show": "Show",
+        "quit": "Quit",
+        "language": "Language",
+        "no_components": "Zapret GUI system components are not installed. Reinstall the package.",
+        "telegram": "Telegram mode",
+        "telegram_port": "Port",
+        "telegram_copy": "Copy link",
+        "telegram_open": "Open in Telegram",
+        "telegram_copied": "Link copied",
+        "install_components_q": "System components are required (~60 MB in /opt). Install them?",
+        "uninstall_components": "Remove system components",
+        "uninstall_components_q": "Remove Zapret GUI system components and stop the bypass?",
+        "done": "Done",
+    },
+}
+
+
+def _default_language() -> str:
+    lang = os.environ.get("LANG") or (locale.getlocale()[0] or "")
+    return "ru" if lang.lower().startswith("ru") else "en"
+
+
+_language = _default_language()
+
+
+def set_language(lang: str) -> None:
+    global _language
+    _language = lang if lang in STRINGS else "en"
+
+
+def language() -> str:
+    return _language
+
+
+def tr(key: str) -> str:
+    return STRINGS[_language].get(key, key)
