@@ -158,7 +158,13 @@ class StrategyTestClientTests(unittest.TestCase):
     class Proc:
         def __init__(self, lines, code=0):
             import io as _io
-            self.stdin = _io.StringIO()
+            class _In(_io.StringIO):
+                sent = None
+
+                def close(self):
+                    type(self).sent = self.getvalue()
+                    super().close()
+            self.stdin = _In()
             self.stdout = _io.StringIO("".join(json.dumps(l) + "\n" for l in lines))
             self.stderr = _io.StringIO("")
             self.code = code
@@ -183,6 +189,14 @@ class StrategyTestClientTests(unittest.TestCase):
         self.assertEqual(proc.argv, ["pkexec", "/usr/libexec/zapret-gui/zapret-gui-helper", "test-strategies"])
         self.assertEqual([e["event"] for e in seen], ["start", "result", "done"])
         self.assertEqual((result.ok, result.message), (True, "general"))
+
+    def test_dpi_options_are_sent(self):
+        proc = self.Proc([{"event": "done", "best": None}])
+        suite = [{"id": "X", "provider": "Hetzner", "host": "x.example.com"}]
+        ServiceClient(InstallPaths.system(), popen=lambda argv, **kw: proc).test_strategies(
+            ["general"], lambda e: None, dpi=True, dpi_suite=suite)
+        self.assertEqual(json.loads(type(proc.stdin).sent),
+                         {"strategies": ["general"], "dpi": True, "dpi_suite": suite})
 
     def test_dismissed_password_is_cancel(self):
         client = ServiceClient(InstallPaths.system(), popen=lambda argv, **kw: self.Proc([], code=126))

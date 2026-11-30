@@ -95,7 +95,8 @@ class ServiceClient:
     def stop(self) -> Result:
         return self._pkexec("stop")
 
-    def test_strategies(self, names: list[str], on_event) -> Result:
+    def test_strategies(self, names: list[str], on_event, *, dpi: bool = False,
+                        dpi_suite: list[dict] | None = None) -> Result:
         """Run the helper's strategy test; on_event(dict) per JSON line. message = best strategy."""
         try:
             proc = self._popen(["pkexec", str(self.paths.helper), "test-strategies"], stdin=subprocess.PIPE,
@@ -105,7 +106,10 @@ class ServiceClient:
         self._test_proc = proc
         best = ""
         try:
-            proc.stdin.write(json.dumps({"strategies": names}))
+            request = {"strategies": names, "dpi": dpi}
+            if dpi_suite:
+                request["dpi_suite"] = dpi_suite
+            proc.stdin.write(json.dumps(request))
             proc.stdin.close()
             for line in proc.stdout:
                 try:

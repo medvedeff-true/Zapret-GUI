@@ -59,7 +59,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "testing": "Проверяю {i} из {n}: {name}",
         "best_is": "Лучшая: {name}",
         "no_best": "Ни одна стратегия не прошла проверку",
-        "test_hint": "Обход будет временно выключен. Займёт 2–3 минуты.",
+        "test_hint": "Обход будет временно выключен на время проверки.",
+        "test_dpi": "Проверка DPI 16–20 КБ (заморозка соединений к зарубежным хостингам) — дольше, ~5 мин",
+        "test_start": "Начать",
+        "col_dpi": "DPI 16–20 КБ",
     },
     "en": {
         "app_title": "Zapret GUI",
@@ -115,7 +118,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "testing": "Testing {i} of {n}: {name}",
         "best_is": "Best: {name}",
         "no_best": "No strategy passed the checks",
-        "test_hint": "The bypass is paused while testing. Takes 2–3 minutes.",
+        "test_hint": "The bypass is paused while testing.",
+        "test_dpi": "DPI 16–20 KB check (frozen connections to foreign hosting) — slower, ~5 min",
+        "test_start": "Start",
+        "col_dpi": "DPI 16–20 KB",
     },
 }
 

@@ -1,0 +1,5 @@
+dpi-suite.json is a snapshot of
+https://hyperion-cs.github.io/dpi-checkers/ru/tcp-16-20/suite.v2.json
+from https://github.com/hyperion-cs/dpi-checkers, licensed under the
+Apache License 2.0. It is used as an offline fallback; Zapret GUI downloads
+the current suite before each test when possible.

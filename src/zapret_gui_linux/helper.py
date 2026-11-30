@@ -158,9 +158,9 @@ def _cleanup(run) -> int:
 STRATEGY_START_DELAY = 1.0
 
 
-def _test_strategies(paths: InstallPaths, stdin, run, popen, prober, sleep, out) -> int:
+def _test_strategies(paths: InstallPaths, stdin, run, popen, prober, sleep, out, dpi_prober=None) -> int:
     """Try strategies one by one with a temporary nfqws; stream JSON lines; always clean up."""
-    from zapret_gui_linux.probe import load_targets, probe_targets, rank
+    from zapret_gui_linux.probe import load_dpi_suite, load_targets, probe_dpi, probe_targets, rank
 
     catalog = list_strategies(paths.core_dir)
     try:
@@ -168,6 +168,10 @@ def _test_strategies(paths: InstallPaths, stdin, run, popen, prober, sleep, out)
         names = data.get("strategies") or catalog
         if not isinstance(names, list) or not all(isinstance(n, str) and n in catalog for n in names):
             raise ValueError("unknown strategy")
+        dpi = data.get("dpi") is True
+        fresh_suite = data.get("dpi_suite")
+        if fresh_suite is not None and not isinstance(fresh_suite, list):
+            raise ValueError("dpi_suite must be a list")
     except (ValueError, AttributeError, UnicodeDecodeError) as exc:
         _err(f"invalid request: {exc}")
         return EXIT_REQUEST
@@ -180,6 +184,16 @@ def _test_strategies(paths: InstallPaths, stdin, run, popen, prober, sleep, out)
     except cfg.RequestError:
         gf = cfg.GameFilter()
     prober = prober or (lambda urls: probe_targets(urls))
+    dpi_prober = dpi_prober or (lambda entries: probe_dpi(entries))
+    suite: list[dict] = []
+    if dpi:
+        # Hostnames only (validated); the GUI may pass a fresher copy of the public suite.
+        suite = load_dpi_suite(json.dumps(fresh_suite)) if fresh_suite else []
+        if not suite:
+            try:
+                suite = load_dpi_suite((paths.core_dir / "utils" / "dpi-suite.json").read_text(encoding="utf-8"))
+            except OSError:
+                suite = []
 
     def emit(event: dict) -> None:
         out.write(json.dumps(event, ensure_ascii=False) + "\n")
@@ -211,6 +225,8 @@ def _test_strategies(paths: InstallPaths, stdin, run, popen, prober, sleep, out)
                 if proc.poll() is not None:
                     raise RuntimeError("nfqws exited")
                 result.update(prober(targets))
+                if suite:
+                    result.update(dpi_prober(suite))
             except (StrategyParseError, RuntimeError, OSError) as exc:
                 result["error"] = str(exc)
             finally:
@@ -361,7 +377,7 @@ def uninstall_system(*, root: Path = Path("/"), run=subprocess.run) -> int:
 
 def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=subprocess.run,
          execv=os.execv, entry: str | None = None, hosts_file: Path = hosts_block.HOSTS_FILE,
-         popen=subprocess.Popen, prober=None, sleep=time.sleep, out=None) -> int:
+         popen=subprocess.Popen, prober=None, sleep=time.sleep, out=None, dpi_prober=None) -> int:
     if not argv:
         _err("usage: zapret-gui-helper {apply|stop|status|run|cleanup}")
         return EXIT_REQUEST
@@ -387,7 +403,7 @@ def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=
         return _cleanup(run)
     if command == "test-strategies":
         return _test_strategies(paths, stdin if stdin is not None else sys.stdin.buffer, run, popen, prober,
-                                sleep, out if out is not None else sys.stdout)
+                                sleep, out if out is not None else sys.stdout, dpi_prober)
     if command == "ai-dns-apply":
         return _ai_dns_apply(paths, stdin if stdin is not None else sys.stdin.buffer, hosts_file, run)
     if command == "ai-dns-remove":

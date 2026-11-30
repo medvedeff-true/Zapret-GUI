@@ -99,3 +99,39 @@ class StrategyTestCommandTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(run.calls, [])
         self.assertEqual(FakeProc.instances, [])
+
+
+class DpiRequestTests(StrategyTestCommandTests):
+    def dpi_prober(self, suite):
+        self.dpi_hosts = [e["host"] for e in suite]
+        return {"dpi_ok": 30, "dpi_total": 36, "dpi_blocked": ["Hetzner"]}
+
+    def run_dpi(self, request):
+        out = io.StringIO()
+        code = main(["test-strategies"], paths=self.p, stdin=io.BytesIO(json.dumps(request).encode()),
+                    run=FakeRun(), popen=FakeProc, prober=self.prober, dpi_prober=self.dpi_prober,
+                    sleep=lambda s: None, out=out)
+        return code, [json.loads(l) for l in out.getvalue().splitlines()]
+
+    def test_dpi_results_are_included(self):
+        code, events = self.run_dpi({"strategies": ["general"], "dpi": True,
+                                     "dpi_suite": [{"id": "X", "provider": "Hetzner", "host": "x.example.com"}]})
+        self.assertEqual(code, 0)
+        result = next(e for e in events if e["event"] == "result")
+        self.assertEqual((result["dpi_ok"], result["dpi_total"]), (30, 36))
+        self.assertEqual(self.dpi_hosts, ["x.example.com"])
+
+    def test_bundled_suite_used_without_fresh_one(self):
+        self.run_dpi({"strategies": ["general"], "dpi": True})
+        self.assertGreater(len(self.dpi_hosts), 20)
+
+    def test_dpi_off_by_request(self):
+        self.dpi_hosts = None
+        _, events = self.run_dpi({"strategies": ["general"]})
+        self.assertIsNone(self.dpi_hosts)
+        self.assertNotIn("dpi_ok", next(e for e in events if e["event"] == "result"))
+
+    def test_bad_suite_entries_are_dropped(self):
+        self.run_dpi({"strategies": ["general"], "dpi": True,
+                      "dpi_suite": [{"host": "bad host!"}, {"host": "ok.example.com"}]})
+        self.assertEqual(self.dpi_hosts, ["ok.example.com"])

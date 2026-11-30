@@ -1,3 +1,4 @@
+import json
 import socket
 import ssl
 import tempfile
@@ -65,3 +66,55 @@ class RankTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DpiTests(unittest.TestCase):
+    def test_load_dpi_suite_validates_hosts(self):
+        from zapret_gui_linux.probe import load_dpi_suite
+        text = json.dumps([
+            {"id": "US.GH", "provider": "Self check", "host": "hyperion-cs.github.io"},
+            {"id": "BAD", "provider": "x", "host": "evil host; rm -rf"},
+            {"id": "IP", "provider": "x", "host": "1.2.3.4"},
+            {"provider": "no id", "host": "ok.example.com"},
+        ])
+        self.assertEqual(load_dpi_suite(text), [
+            {"id": "US.GH", "provider": "Self check", "host": "hyperion-cs.github.io"},
+            {"id": "ok.example.com", "provider": "no id", "host": "ok.example.com"},
+        ])
+        self.assertEqual(load_dpi_suite("not json"), [])
+        self.assertEqual(len(load_dpi_suite(json.dumps([{"host": f"h{i}.example.com"} for i in range(200)]))), 64)
+
+    def test_bundled_suite_loads(self):
+        from zapret_gui_linux.probe import load_dpi_suite
+        suite = load_dpi_suite((CORE / "utils" / "dpi-suite.json").read_text())
+        self.assertGreater(len(suite), 20)
+
+    def test_classify_freeze(self):
+        from zapret_gui_linux.probe import classify_dpi
+        self.assertEqual(classify_dpi(connected=False, sent=0, response=False), "fail")
+        self.assertEqual(classify_dpi(connected=True, sent=20000, response=False), "blocked")
+        self.assertEqual(classify_dpi(connected=True, sent=0, response=False), "fail")
+        self.assertEqual(classify_dpi(connected=True, sent=65536, response=True), "ok")
+
+    def test_probe_dpi_aggregates(self):
+        from zapret_gui_linux.probe import probe_dpi
+        suite = [{"id": "A", "provider": "Akamai", "host": "a.example"},
+                 {"id": "B", "provider": "Hetzner", "host": "b.example"},
+                 {"id": "C", "provider": "OVH", "host": "c.example"}]
+        verdicts = {"a.example": "ok", "b.example": "blocked", "c.example": "fail"}
+        result = probe_dpi(suite, probe=lambda host, timeout: verdicts[host])
+        self.assertEqual(result, {"dpi_ok": 1, "dpi_total": 3, "dpi_blocked": ["Hetzner"]})
+
+    def test_rank_counts_dpi(self):
+        results = [{"strategy": "a", "ok": 24, "total": 24, "ms": 100, "dpi_ok": 10, "dpi_total": 36},
+                   {"strategy": "b", "ok": 24, "total": 24, "ms": 900, "dpi_ok": 36, "dpi_total": 36}]
+        self.assertEqual(rank(results)[0]["strategy"], "b")
+
+
+class FetchSuiteTests(unittest.TestCase):
+    def test_unreachable_source_gives_empty_suite(self):
+        from zapret_gui_linux.probe import fetch_dpi_suite
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        self.assertEqual(fetch_dpi_suite(f"https://127.0.0.1:{port}/suite.json", timeout=1), [])
