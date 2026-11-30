@@ -34,8 +34,8 @@ def main() -> int:
     app.setApplicationName("zapret-gui")
     app.setDesktopFileName("zapret-gui")
     app.setQuitOnLastWindowClosed(False)
-    client = ServiceClient(InstallPaths.system())
-    if not client.helper_installed() and not os.environ.get("ZAPRET_GUI_DEV"):
+    client = ServiceClient.for_runtime()
+    if not client.helper_installed() and not client.is_appimage and not os.environ.get("ZAPRET_GUI_DEV"):
         QMessageBox.critical(None, tr("app_title"), tr("no_components"))
         return 1
     window = MainWindow(client, resource_root())

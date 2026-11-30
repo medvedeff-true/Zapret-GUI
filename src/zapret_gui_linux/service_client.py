@@ -20,15 +20,35 @@ class Result:
     message: str
 
 
+_BOOTSTRAP = ("import sys; sys.path[:0] = [{share!r} + '/vendor', {share!r}]; "
+              "from zapret_gui_linux.helper import main; sys.exit(main(sys.argv[1:]))")
+
+
 class ServiceClient:
-    def __init__(self, paths: InstallPaths, *, run=subprocess.run):
+    def __init__(self, paths: InstallPaths, *, run=subprocess.run, appdir: Path | None = None):
         self.paths = paths
+        self.appdir = appdir
         self._run = run
 
+    @classmethod
+    def for_runtime(cls) -> "ServiceClient":
+        """Package components win; an AppImage without them manages its own copy in /opt."""
+        system = InstallPaths.system()
+        appdir = os.environ.get("ZAPRET_GUI_APPDIR")
+        if system.helper.is_file() or not appdir:
+            return cls(system)
+        return cls(InstallPaths.appimage(), appdir=Path(appdir))
+
+    @property
+    def is_appimage(self) -> bool:
+        return self.appdir is not None
+
     def _pkexec(self, *args: str, data: bytes | None = None) -> Result:
+        return self._call(["pkexec", str(self.paths.helper), *args], data, timeout=60)
+
+    def _call(self, argv: list[str], data: bytes | None = None, *, timeout: int = 300) -> Result:
         try:
-            result = self._run(["pkexec", str(self.paths.helper), *args], input=data,
-                               capture_output=True, timeout=60)
+            result = self._run(argv, input=data, capture_output=True, timeout=timeout)
         except FileNotFoundError:
             return Result(False, False, "pkexec not found: install polkit")
         except subprocess.TimeoutExpired:
@@ -37,6 +57,15 @@ class ServiceClient:
             return Result(False, True, "")
         stderr = result.stderr.decode("utf-8", "replace") if isinstance(result.stderr, bytes) else (result.stderr or "")
         return Result(result.returncode == 0, False, "" if result.returncode == 0 else stderr.strip())
+
+    def install_system(self) -> Result:
+        share = str(self.appdir / "usr/share/zapret-gui")
+        python = str(self.appdir / "usr/python/bin/python3")
+        return self._call(["pkexec", python, "-IB", "-c", _BOOTSTRAP.format(share=share),
+                           "install-system", str(self.appdir)])
+
+    def uninstall_system(self) -> Result:
+        return self._call(["pkexec", str(self.paths.helper), "uninstall-system"])
 
     def apply(self, req: ApplyRequest) -> Result:
         return self._pkexec("apply", data=request_to_json(req))

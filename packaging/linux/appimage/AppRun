@@ -1,0 +1,10 @@
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
+export ZAPRET_GUI_APPDIR="$here"
+exec "$here/usr/python/bin/python3" -IB -c '
+import os, sys
+share = os.environ["ZAPRET_GUI_APPDIR"] + "/usr/share/zapret-gui"
+sys.path[:0] = [share + "/vendor", share]
+from zapret_gui_linux.__main__ import main
+sys.exit(main())
+' "$@"

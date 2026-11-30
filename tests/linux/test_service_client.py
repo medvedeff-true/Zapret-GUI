@@ -81,3 +81,33 @@ class I18nTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RuntimeSelectionTests(unittest.TestCase):
+    def test_for_runtime_prefers_package_helper(self):
+        with patch.object(Path, "is_file", lambda self: str(self) == "/usr/libexec/zapret-gui/zapret-gui-helper"), \
+                patch.dict(os.environ, {"ZAPRET_GUI_APPDIR": "/tmp/.mount_x"}):
+            self.assertEqual(ServiceClient.for_runtime().paths, InstallPaths.system())
+
+    def test_for_runtime_appimage_without_package(self):
+        with patch.object(Path, "is_file", lambda self: False), \
+                patch.dict(os.environ, {"ZAPRET_GUI_APPDIR": "/tmp/.mount_x"}):
+            client = ServiceClient.for_runtime()
+        self.assertEqual(client.paths, InstallPaths.appimage())
+        self.assertEqual(client.appdir, Path("/tmp/.mount_x"))
+
+    def test_install_system_runs_bundled_python_through_pkexec(self):
+        run = Runner()
+        client = ServiceClient(InstallPaths.appimage(), run=run, appdir=Path("/tmp/.mount_x"))
+        self.assertTrue(client.install_system().ok)
+        argv = run.calls[0][0]
+        self.assertEqual(argv[:3], ["pkexec", "/tmp/.mount_x/usr/python/bin/python3", "-IB"])
+        self.assertEqual(argv[3], "-c")
+        self.assertIn("/tmp/.mount_x/usr/share/zapret-gui", argv[4])
+        self.assertEqual(argv[-2:], ["install-system", "/tmp/.mount_x"])
+
+    def test_uninstall_system_uses_installed_helper(self):
+        run = Runner()
+        ServiceClient(InstallPaths.appimage(), run=run, appdir=Path("/tmp/.mount_x")).uninstall_system()
+        self.assertEqual(run.calls[0][0], ["pkexec", "/opt/zapret-gui-appimage/libexec/zapret-gui-helper",
+                                            "uninstall-system"])

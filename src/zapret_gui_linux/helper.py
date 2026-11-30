@@ -20,11 +20,14 @@ import sys
 from zapret_gui_linux import config as cfg
 from zapret_gui_linux.engine import build_argv
 from zapret_gui_linux.firewall import build_ruleset, delete_command
-from zapret_gui_linux.paths import InstallPaths
+from zapret_gui_linux.paths import APPIMAGE_ROOT, InstallPaths
 from zapret_gui_linux.strategy import StrategyParseError, list_strategies, parse_strategy
 
 PKEXEC_COMMANDS = {"apply", "stop", "install-system", "uninstall-system"}
 EXIT_OK, EXIT_REQUEST, EXIT_SYSTEM = 0, 2, 3
+APPIMAGE_SOURCES = ("/tmp/.mount_", "/tmp/appimage_extracted_")
+SYSTEMD_ETC = Path("/etc/systemd/system")
+POLKIT_ACTIONS = Path("/usr/share/polkit-1/actions")
 
 
 def _err(message: str) -> None:
@@ -133,6 +136,81 @@ def _cleanup(run) -> int:
     return EXIT_OK
 
 
+def _rebase(root: Path, path: Path) -> Path:
+    return Path(root) / Path(path).relative_to("/")
+
+
+def _render(template: Path, values: dict[str, str]) -> str:
+    text = template.read_text(encoding="utf-8")
+    for key, value in values.items():
+        text = text.replace(f"@{key}@", value)
+    return text
+
+
+def _write_file(path: Path, text: str, mode: int) -> None:
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    os.chmod(path, mode)
+
+
+def install_system(appdir: Path, *, root: Path = Path("/"), run=subprocess.run,
+                   allowed_sources: tuple[str, ...] = APPIMAGE_SOURCES) -> int:
+    """Copy the AppImage's engine, helper and Python into /opt and register them."""
+    p = InstallPaths.appimage()
+    if _rebase(root, InstallPaths.system().helper).exists():
+        _err("Zapret GUI package is installed; the AppImage uses its components")
+        return EXIT_REQUEST
+    appdir = Path(appdir).resolve()
+    if not str(appdir).startswith(allowed_sources):
+        _err(f"not an AppImage mount: {appdir}")
+        return EXIT_REQUEST
+    share = appdir / "usr/share/zapret-gui"
+    python = appdir / "usr/python"
+    libexec = appdir / "usr/libexec/zapret-gui"
+    for required in (share / "templates", python / "bin/python3", libexec / "nfqws"):
+        if not required.exists():
+            _err(f"missing {required}")
+            return EXIT_REQUEST
+    opt = _rebase(root, APPIMAGE_ROOT)
+    if opt.exists():
+        shutil.rmtree(opt)
+    # The root helper never imports Qt: leave the GUI toolkit out of /opt.
+    shutil.copytree(share, opt / "share", symlinks=True, ignore=shutil.ignore_patterns("PyQt6*", "flags"))
+    shutil.copytree(python, opt / "python", symlinks=True)
+    (opt / "libexec").mkdir(parents=True)
+    shutil.copy2(libexec / "nfqws", opt / "libexec/nfqws")
+    if (libexec / "lib").is_dir():
+        shutil.copytree(libexec / "lib", opt / "libexec/lib")
+    for path in [opt, *opt.rglob("*")]:
+        if not path.is_symlink():
+            os.chmod(path, (path.stat().st_mode | 0o444 | (0o111 if path.is_dir() else 0)) & ~0o022)
+    templates = share / "templates"
+    values = {
+        "PYTHON": str(APPIMAGE_ROOT / "python/bin/python3"),
+        "SHAREDIR": str(p.share_dir),
+        "HELPER": str(p.helper),
+        "ACTION_ID": p.polkit_action,
+    }
+    _write_file(_rebase(root, p.helper), _render(templates / "zapret-gui-helper.in", values), 0o755)
+    _write_file(_rebase(root, SYSTEMD_ETC / p.unit), _render(templates / "zapret-gui.service.in", values), 0o644)
+    _write_file(_rebase(root, POLKIT_ACTIONS / f"{p.polkit_action}.policy"),
+                _render(templates / "org.zapretgui.helper.policy.in", values), 0o644)
+    run(["systemctl", "daemon-reload"], capture_output=True, text=True)
+    return EXIT_OK
+
+
+def uninstall_system(*, root: Path = Path("/"), run=subprocess.run) -> int:
+    p = InstallPaths.appimage()
+    run(["systemctl", "disable", "--now", p.unit], capture_output=True, text=True)
+    run(delete_command(), capture_output=True, text=True)
+    for path in (SYSTEMD_ETC / p.unit, POLKIT_ACTIONS / f"{p.polkit_action}.policy"):
+        _rebase(root, path).unlink(missing_ok=True)
+    for path in (APPIMAGE_ROOT, p.etc_dir, p.state_dir):
+        shutil.rmtree(_rebase(root, path), ignore_errors=True)
+    run(["systemctl", "daemon-reload"], capture_output=True, text=True)
+    return EXIT_OK
+
+
 def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=subprocess.run,
          execv=os.execv) -> int:
     if not argv:
@@ -157,6 +235,13 @@ def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=
         return _run(paths, run, execv)
     if command == "cleanup":
         return _cleanup(run)
+    if command == "install-system":
+        if len(argv) != 2:
+            _err("usage: install-system <appdir>")
+            return EXIT_REQUEST
+        return install_system(Path(argv[1]), run=run)
+    if command == "uninstall-system":
+        return uninstall_system(run=run)
     _err(f"unknown command: {command}")
     return EXIT_REQUEST
 

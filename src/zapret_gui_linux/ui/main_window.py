@@ -79,6 +79,12 @@ class MainWindow(QWidget):
         self.extra = QVBoxLayout()  # Telegram panel and AppImage controls are added here
         self.telegram = TelegramPanel(self)
         self.extra.addWidget(self.telegram)
+        self.uninstall_button = None
+        if client.is_appimage:
+            self.before_apply = self._ensure_components
+            self.uninstall_button = QPushButton()
+            self.uninstall_button.clicked.connect(self._uninstall_components)
+            self.extra.addWidget(self.uninstall_button)
 
         top = QHBoxLayout()
         top.addStretch(1)
@@ -140,6 +146,9 @@ class MainWindow(QWidget):
             self.game_filter.setItemText(index, tr(f"gf_{mode}"))
         self.autostart.setText(tr("autostart"))
         self.lists_button.setText(tr("lists"))
+        if self.uninstall_button is not None:
+            self.uninstall_button.setText(tr("uninstall_components"))
+            self.uninstall_button.setVisible(self.client.helper_installed())
         self.lang_button.setIcon(QIcon(str(self.flags / ("en.png" if i18n.language() == "ru" else "ru.png"))))
         self.lang_button.setToolTip(tr("language"))
         if self.tray:
@@ -172,6 +181,25 @@ class MainWindow(QWidget):
             return
         req = self.request()
         self._run(lambda: self.client.apply(req))
+
+    # --- AppImage system components --------------------------------------
+    def _ensure_components(self) -> bool:
+        if self.client.helper_installed():
+            return True
+        answer = QMessageBox.question(self, tr("app_title"), tr("install_components_q"))
+        if answer == QMessageBox.StandardButton.Yes:
+            self._run(self.client.install_system)
+            self._worker.done.connect(self._after_install)
+        return False
+
+    def _after_install(self, result):
+        if isinstance(result, Result) and result.ok:
+            QTimer.singleShot(0, self.apply)
+
+    def _uninstall_components(self):
+        answer = QMessageBox.question(self, tr("app_title"), tr("uninstall_components_q"))
+        if answer == QMessageBox.StandardButton.Yes:
+            self._run(self.client.uninstall_system)
 
     def toggle(self):
         if self._active:
