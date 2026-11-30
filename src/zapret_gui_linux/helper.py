@@ -34,6 +34,16 @@ def _err(message: str) -> None:
     print(message, file=sys.stderr)
 
 
+def _guarded(run):
+    """Turn a missing tool (no systemctl/nft/journalctl) into a failed result, not a traceback."""
+    def call(argv, **kwargs):
+        try:
+            return run(argv, **kwargs)
+        except OSError as exc:
+            return subprocess.CompletedProcess(argv, 127, "", f"{argv[0]}: {exc.strerror or exc}")
+    return call
+
+
 def _write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -157,6 +167,7 @@ def install_system(appdir: Path, *, root: Path = Path("/"), run=subprocess.run,
                    allowed_sources: tuple[str, ...] = APPIMAGE_SOURCES) -> int:
     """Copy the AppImage's engine, helper and Python into /opt and register them."""
     p = InstallPaths.appimage()
+    run = _guarded(run)
     if _rebase(root, InstallPaths.system().helper).exists():
         _err("Zapret GUI package is installed; the AppImage uses its components")
         return EXIT_REQUEST
@@ -195,12 +206,16 @@ def install_system(appdir: Path, *, root: Path = Path("/"), run=subprocess.run,
     _write_file(_rebase(root, SYSTEMD_ETC / p.unit), _render(templates / "zapret-gui.service.in", values), 0o644)
     _write_file(_rebase(root, POLKIT_ACTIONS / f"{p.polkit_action}.policy"),
                 _render(templates / "org.zapretgui.helper.policy.in", values), 0o644)
-    run(["systemctl", "daemon-reload"], capture_output=True, text=True)
+    result = run(["systemctl", "daemon-reload"], capture_output=True, text=True)
+    if result.returncode != 0:
+        _err(result.stderr.strip() or "systemctl daemon-reload failed")
+        return EXIT_SYSTEM
     return EXIT_OK
 
 
 def uninstall_system(*, root: Path = Path("/"), run=subprocess.run) -> int:
     p = InstallPaths.appimage()
+    run = _guarded(run)
     run(["systemctl", "disable", "--now", p.unit], capture_output=True, text=True)
     run(delete_command(), capture_output=True, text=True)
     for path in (SYSTEMD_ETC / p.unit, POLKIT_ACTIONS / f"{p.polkit_action}.policy"):
@@ -217,6 +232,7 @@ def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=
         _err("usage: zapret-gui-helper {apply|stop|status|run|cleanup}")
         return EXIT_REQUEST
     command = argv[0]
+    run = _guarded(run)
     if paths is None:
         paths = InstallPaths.for_helper(Path(sys.argv[0]).resolve())
     if os.environ.get("PKEXEC_UID") and command not in PKEXEC_COMMANDS:

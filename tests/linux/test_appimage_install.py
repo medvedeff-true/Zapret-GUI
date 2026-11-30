@@ -96,3 +96,18 @@ class AppImageInstallTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MissingToolsInstallTests(AppImageInstallTests):
+    def test_uninstall_without_systemctl_still_removes_files(self):
+        self.install()
+        def missing(argv, **kwargs):
+            raise FileNotFoundError(2, "No such file", argv[0])
+        self.assertEqual(uninstall_system(root=self.root, run=missing), 0)
+        self.assertFalse((self.root / "opt/zapret-gui-appimage").exists())
+
+    def test_install_without_systemctl_reports_error(self):
+        def missing(argv, **kwargs):
+            raise FileNotFoundError(2, "No such file", argv[0])
+        code = install_system(self.appdir, root=self.root, run=missing, allowed_sources=self.allowed)
+        self.assertEqual(code, 3)

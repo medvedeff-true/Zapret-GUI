@@ -135,3 +135,28 @@ class HelperTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MissingToolsTests(HelperTests):
+    @staticmethod
+    def missing(argv, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", argv[0])
+
+    def test_missing_systemctl_is_reported_not_raised(self):
+        err = io.StringIO()
+        with patch("sys.stderr", err):
+            code = main(["apply"], paths=self.p, stdin=io.BytesIO(REQ), run=self.missing)
+        self.assertEqual(code, 3)
+        self.assertIn("systemctl", err.getvalue())
+
+    def test_missing_nft_in_run_is_reported(self):
+        main(["apply"], paths=self.p, stdin=io.BytesIO(REQ), run=FakeRun())
+        os.environ["INVOCATION_ID"] = "abc"
+        with patch("sys.stderr", io.StringIO()):
+            self.assertEqual(main(["run"], paths=self.p, run=self.missing, execv=FakeExecv()), 3)
+
+    def test_status_and_cleanup_survive_missing_tools(self):
+        with patch("sys.stdout", io.StringIO()) as out:
+            self.assertEqual(main(["status"], paths=self.p, run=self.missing), 0)
+        self.assertFalse(json.loads(out.getvalue())["active"])
+        self.assertEqual(main(["cleanup"], paths=self.p, run=self.missing), 0)
