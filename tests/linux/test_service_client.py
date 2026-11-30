@@ -33,10 +33,15 @@ class ServiceClientTests(unittest.TestCase):
         self.assertEqual(kwargs["timeout"], 60)
 
     def test_pkexec_cancel_is_reported_not_raised(self):
-        for code in (126, 127):
-            result = ServiceClient(InstallPaths.system(), run=Runner(code)).apply(REQ)
-            self.assertFalse(result.ok)
-            self.assertTrue(result.cancelled)
+        result = ServiceClient(InstallPaths.system(), run=Runner(126)).apply(REQ)
+        self.assertFalse(result.ok)
+        self.assertTrue(result.cancelled)
+
+    def test_pkexec_127_is_an_error_not_a_cancel(self):
+        result = ServiceClient(InstallPaths.system(), run=Runner(127, "Error executing command as another user")).apply(REQ)
+        self.assertEqual((result.ok, result.cancelled), (False, False))
+        self.assertIn("another user", result.message)
+        self.assertTrue(ServiceClient(InstallPaths.system(), run=Runner(127)).apply(REQ).message)
 
     def test_helper_error_message_is_surfaced(self):
         result = ServiceClient(InstallPaths.system(), run=Runner(2, "ipset-all-user.txt: line 3: invalid")).apply(REQ)
@@ -96,15 +101,34 @@ class RuntimeSelectionTests(unittest.TestCase):
         self.assertEqual(client.paths, InstallPaths.appimage())
         self.assertEqual(client.appdir, Path("/tmp/.mount_x"))
 
-    def test_install_system_runs_bundled_python_through_pkexec(self):
-        run = Runner()
-        client = ServiceClient(InstallPaths.appimage(), run=run, appdir=Path("/tmp/.mount_x"))
-        self.assertTrue(client.install_system().ok)
-        argv = run.calls[0][0]
-        self.assertEqual(argv[:3], ["pkexec", "/tmp/.mount_x/usr/python/bin/python3", "-IB"])
-        self.assertEqual(argv[3], "-c")
-        self.assertIn("/tmp/.mount_x/usr/share/zapret-gui", argv[4])
-        self.assertEqual(argv[-2:], ["install-system", "/tmp/.mount_x"])
+    def test_install_system_stages_out_of_the_fuse_mount(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            appdir = Path(tmp) / ".mount_x"
+            for rel in ("usr/python/bin/python3", "usr/share/zapret-gui/zapret_gui_linux/__init__.py",
+                        "usr/share/zapret-gui/vendor/PyQt6/big.so", "usr/libexec/zapret-gui/nfqws"):
+                (appdir / rel).parent.mkdir(parents=True, exist_ok=True)
+                (appdir / rel).write_text("x")
+            seen = {}
+
+            def run(argv, **kwargs):
+                stage = Path(argv[-1])
+                seen["argv"], seen["stage"] = argv, stage
+                seen["has_python"] = (stage / "usr/python/bin/python3").is_file()
+                seen["has_qt"] = (stage / "usr/share/zapret-gui/vendor/PyQt6").exists()
+                seen["mode"] = stage.stat().st_mode & 0o777
+                return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+            client = ServiceClient(InstallPaths.appimage(), run=run, appdir=appdir)
+            self.assertTrue(client.install_system(stage_root=Path(tmp)).ok)
+            argv, stage = seen["argv"], seen["stage"]
+            self.assertTrue(stage.name.startswith("zapret-gui-stage-"))
+            self.assertEqual(argv[:4], ["pkexec", str(stage / "usr/python/bin/python3"), "-IB", "-c"])
+            self.assertIn(str(stage / "usr/share/zapret-gui"), argv[4])
+            self.assertEqual(argv[-2], "install-system")
+            self.assertTrue(seen["has_python"])
+            self.assertFalse(seen["has_qt"])
+            self.assertEqual(seen["mode"], 0o700)
+            self.assertFalse(stage.exists())
 
     def test_uninstall_system_uses_installed_helper(self):
         run = Runner()

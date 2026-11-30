@@ -5,12 +5,15 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 
 from zapret_gui_linux.config import USER_LISTS, ApplyRequest, request_to_json
 from zapret_gui_linux.paths import InstallPaths
 
-PKEXEC_CANCEL_CODES = (126, 127)
+PKEXEC_DISMISSED = 126
+STAGE_ROOT = Path("/var/tmp")
 
 
 @dataclass(frozen=True)
@@ -53,16 +56,32 @@ class ServiceClient:
             return Result(False, False, "pkexec not found: install polkit")
         except subprocess.TimeoutExpired:
             return Result(False, False, "timeout")
-        if result.returncode in PKEXEC_CANCEL_CODES:
+        if result.returncode == PKEXEC_DISMISSED:
             return Result(False, True, "")
         stderr = result.stderr.decode("utf-8", "replace") if isinstance(result.stderr, bytes) else (result.stderr or "")
-        return Result(result.returncode == 0, False, "" if result.returncode == 0 else stderr.strip())
+        if result.returncode == 0:
+            return Result(True, False, "")
+        if result.returncode == 127 and not stderr.strip():
+            stderr = "authorization failed or the program could not be started (pkexec 127)"
+        return Result(False, False, stderr.strip())
 
-    def install_system(self) -> Result:
-        share = str(self.appdir / "usr/share/zapret-gui")
-        python = str(self.appdir / "usr/python/bin/python3")
-        return self._call(["pkexec", python, "-IB", "-c", _BOOTSTRAP.format(share=share),
-                           "install-system", str(self.appdir)])
+    def install_system(self, *, stage_root: Path = STAGE_ROOT) -> Result:
+        """Root cannot read the user's FUSE mount, so stage the needed parts in a private dir first."""
+        stage = Path(tempfile.mkdtemp(prefix="zapret-gui-stage-", dir=stage_root))
+        try:
+            os.chmod(stage, 0o700)
+            for rel, ignore in (("usr/python", None),
+                                ("usr/share/zapret-gui", shutil.ignore_patterns("PyQt6*", "flags")),
+                                ("usr/libexec/zapret-gui", None)):
+                shutil.copytree(self.appdir / rel, stage / rel, symlinks=True, ignore=ignore)
+            share = str(stage / "usr/share/zapret-gui")
+            python = str(stage / "usr/python/bin/python3")
+            return self._call(["pkexec", python, "-IB", "-c", _BOOTSTRAP.format(share=share),
+                               "install-system", str(stage)])
+        except OSError as exc:
+            return Result(False, False, str(exc))
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
 
     def uninstall_system(self) -> Result:
         return self._call(["pkexec", str(self.paths.helper), "uninstall-system"])

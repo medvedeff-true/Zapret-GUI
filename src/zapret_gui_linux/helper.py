@@ -18,14 +18,14 @@ import subprocess
 import sys
 
 from zapret_gui_linux import config as cfg
-from zapret_gui_linux.engine import build_argv
+from zapret_gui_linux.engine import build_argv, dry_run
 from zapret_gui_linux.firewall import build_ruleset, delete_command
 from zapret_gui_linux.paths import APPIMAGE_ROOT, InstallPaths
 from zapret_gui_linux.strategy import StrategyParseError, list_strategies, parse_strategy
 
 PKEXEC_COMMANDS = {"apply", "stop", "install-system", "uninstall-system"}
 EXIT_OK, EXIT_REQUEST, EXIT_SYSTEM = 0, 2, 3
-APPIMAGE_SOURCES = ("/tmp/.mount_", "/tmp/appimage_extracted_")
+APPIMAGE_SOURCES = ("/var/tmp/zapret-gui-stage-", "/tmp/appimage_extracted_")
 SYSTEMD_ETC = Path("/etc/systemd/system")
 POLKIT_ACTIONS = Path("/usr/share/polkit-1/actions")
 
@@ -66,6 +66,8 @@ def _apply(paths: InstallPaths, stdin, run) -> int:
     for name, text in lists.items():
         _write_atomic(paths.lists_dir / name, text)
     cfg.save_config(req, paths.config_file)
+    # Quick successive applies must not trip systemd's start rate limit.
+    _systemctl(run, "reset-failed", paths.unit)
     for args in (("restart", paths.unit), ("enable" if req.autostart else "disable", paths.unit)):
         result = _systemctl(run, *args)
         if result.returncode != 0:
@@ -129,13 +131,17 @@ def _run(paths: InstallPaths, run, execv) -> int:
         _err(f"unknown strategy: {conf.strategy}")
         return EXIT_REQUEST
     _prepare_lists(paths)
+    argv = build_argv(paths.nfqws, strategy)
+    ok, message = dry_run(argv, runner=run)
+    if not ok:
+        _err(f"nfqws --dry-run rejected strategy {conf.strategy}:\n{message}")
+        return EXIT_REQUEST
     run(delete_command(), capture_output=True, text=True)
     result = run(["nft", "-f", "-"], input=build_ruleset(strategy.wf_tcp, strategy.wf_udp),
                  capture_output=True, text=True)
     if result.returncode != 0:
         _err("nft: " + result.stderr.strip())
         return EXIT_SYSTEM
-    argv = build_argv(paths.nfqws, strategy)
     print("starting: " + " ".join(argv), flush=True)
     execv(argv[0], argv)
     return EXIT_OK
@@ -227,7 +233,7 @@ def uninstall_system(*, root: Path = Path("/"), run=subprocess.run) -> int:
 
 
 def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=subprocess.run,
-         execv=os.execv) -> int:
+         execv=os.execv, entry: str | None = None) -> int:
     if not argv:
         _err("usage: zapret-gui-helper {apply|stop|status|run|cleanup}")
         return EXIT_REQUEST
@@ -252,6 +258,11 @@ def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=
     if command == "cleanup":
         return _cleanup(run)
     if command == "install-system":
+        # Only the GUI's one-off bootstrap (python -c) may install; the installed helper
+        # must never replace itself from a user-supplied directory.
+        if (entry if entry is not None else sys.argv[0]) != "-c":
+            _err("install-system is only available from the AppImage bootstrap")
+            return EXIT_REQUEST
         if len(argv) != 2:
             _err("usage: install-system <appdir>")
             return EXIT_REQUEST

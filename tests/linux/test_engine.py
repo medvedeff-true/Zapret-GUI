@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from zapret_gui_linux.engine import build_argv, dry_run
+from zapret_gui_linux.engine import build_argv, check_strategies, dry_run
 from zapret_gui_linux.strategy import Strategy, list_strategies, parse_strategy
 
 CORE = Path(__file__).resolve().parents[2] / "resources" / "core"
@@ -45,6 +45,20 @@ class EngineTests(unittest.TestCase):
                          (False, "timeout"))
         ok, message = dry_run(["/missing"], runner=FakeRunner(exc=FileNotFoundError("missing")))
         self.assertFalse(ok)
+
+    def test_check_strategies_reports_only_failures(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            code = 1 if len(calls) == 2 else 0
+            return subprocess.CompletedProcess(argv, code, "", "bad option" if code else "")
+
+        names = list_strategies(CORE)[:3]
+        failures = check_strategies(Path("/n/nfqws"), CORE, names, runner=runner)
+        self.assertEqual(list(failures), [names[1]])
+        self.assertIn("bad option", failures[names[1]])
+        self.assertFalse(any(a.startswith("--user=") for a in calls[0]))
 
     @unittest.skipUnless(os.environ.get("NFQWS"), "set NFQWS=/path/to/nfqws")
     def test_real_nfqws_accepts_all_strategies(self):

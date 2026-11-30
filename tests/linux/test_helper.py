@@ -128,6 +128,27 @@ class HelperTests(unittest.TestCase):
         data = json.loads(out.getvalue())
         self.assertEqual(data, {"active": True, "strategy": "general", "log": ["line1", "line2"]})
 
+    def test_installed_helper_refuses_install_system(self):
+        code = main(["install-system", "/tmp/.mount_x"], paths=self.p, run=FakeRun(),
+                    entry="/opt/zapret-gui-appimage/libexec/zapret-gui-helper")
+        self.assertEqual(code, 2)
+
+    def test_apply_resets_start_limit_before_restart(self):
+        run = FakeRun()
+        main(["apply"], paths=self.p, stdin=io.BytesIO(REQ), run=run)
+        self.assertLess(run.calls.index(["systemctl", "reset-failed", self.p.unit]),
+                        run.calls.index(["systemctl", "restart", self.p.unit]))
+
+    def test_run_refuses_strategy_that_fails_dry_run(self):
+        main(["apply"], paths=self.p, stdin=io.BytesIO(REQ), run=FakeRun())
+        os.environ["INVOCATION_ID"] = "abc"
+        run, execv = FakeRun(fail={(str(self.p.nfqws), "--qnum=200"): 1}), FakeExecv()
+        with patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(main(["run"], paths=self.p, run=run, execv=execv), 2)
+        self.assertNotIn(["nft", "-f"], [c[:2] for c in run.calls])
+        self.assertIsNone(execv.argv)
+        self.assertIn("dry-run", err.getvalue())
+
     def test_unknown_command(self):
         self.assertEqual(main(["bogus"], paths=self.p, run=FakeRun()), 2)
         self.assertEqual(main([], paths=self.p, run=FakeRun()), 2)
@@ -152,8 +173,16 @@ class MissingToolsTests(HelperTests):
     def test_missing_nft_in_run_is_reported(self):
         main(["apply"], paths=self.p, stdin=io.BytesIO(REQ), run=FakeRun())
         os.environ["INVOCATION_ID"] = "abc"
-        with patch("sys.stderr", io.StringIO()):
-            self.assertEqual(main(["run"], paths=self.p, run=self.missing, execv=FakeExecv()), 3)
+        fake = FakeRun()
+
+        def nft_missing(argv, **kwargs):
+            if argv[0] == "nft":
+                raise FileNotFoundError(2, "No such file or directory", "nft")
+            return fake(argv, **kwargs)
+
+        with patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(main(["run"], paths=self.p, run=nft_missing, execv=FakeExecv()), 3)
+        self.assertIn("nft", err.getvalue())
 
     def test_status_and_cleanup_survive_missing_tools(self):
         with patch("sys.stdout", io.StringIO()) as out:

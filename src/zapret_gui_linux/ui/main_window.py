@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
 
 from zapret_gui_linux import i18n
 from zapret_gui_linux.config import GAME_FILTER_MODES, ApplyRequest, GameFilter
+from zapret_gui_linux.engine import check_strategies
 from zapret_gui_linux.i18n import tr
 from zapret_gui_linux.service_client import Result, ServiceClient, read_user_lists
 from zapret_gui_linux.strategy import list_strategies
@@ -108,6 +109,11 @@ class MainWindow(QWidget):
         if self.tray:
             self.tray.show()
 
+        self._resources = resources
+        self._expect_active = False
+        self._checker: Worker | None = None
+        self._check_strategies()
+
         self.timer = QTimer(self, interval=POLL_MS)
         self.timer.timeout.connect(self.refresh)
         self.timer.start()
@@ -157,6 +163,48 @@ class MainWindow(QWidget):
             if hasattr(child, "retranslate") and child is not self:
                 child.retranslate()
 
+    # --- strategy availability --------------------------------------------
+    def _nfqws_for_check(self) -> Path | None:
+        candidates = [self.client.paths.nfqws]
+        if self.client.appdir is not None:
+            candidates.insert(0, self.client.appdir / "usr/libexec/zapret-gui/nfqws")
+        return next((c for c in candidates if c.is_file()), None)
+
+    def _check_strategies(self):
+        nfqws = self._nfqws_for_check()
+        if nfqws is None:
+            return
+        names = [self.strategy.itemText(i) for i in range(self.strategy.count())]
+        core = self._resources / "core"
+        self._checker = Worker(lambda: check_strategies(nfqws, core, names), self)
+        self._checker.done.connect(self._strategies_checked)
+        self._checker.start()
+
+    def _strategies_checked(self, failures):
+        if not isinstance(failures, dict):
+            return
+        model = self.strategy.model()
+        for index in range(self.strategy.count()):
+            reason = failures.get(self.strategy.itemText(index))
+            if reason:
+                model.item(index).setEnabled(False)
+                self.strategy.setItemData(index, reason.splitlines()[-1] if reason else "",
+                                          Qt.ItemDataRole.ToolTipRole)
+        if failures.get(self.strategy.currentText()):
+            for index in range(self.strategy.count()):
+                if model.item(index).isEnabled():
+                    self.strategy.setCurrentIndex(index)
+                    break
+
+    def _verify_running(self):
+        if self._busy or not self._expect_active:
+            return
+        self._expect_active = False
+        if not self.client.is_active():
+            log = self.client.status().get("log") or []
+            self.message.setText("\n".join(log[-3:]) or tr("error"))
+            self._set_active(False)
+
     # --- actions ---------------------------------------------------------
     def _run(self, fn):
         if self._busy:
@@ -174,12 +222,16 @@ class MainWindow(QWidget):
             self.message.setText(str(result))
         elif isinstance(result, Result) and not result.ok:
             self.message.setText(tr("cancelled") if result.cancelled else (result.message or tr("error")))
+        elif self._expect_active:
+            # systemctl restart returns before nfqws can fail; check it is still up.
+            QTimer.singleShot(2500, self._verify_running)
         self._set_active(self.client.is_active())
 
     def apply(self):
         if self.before_apply is not None and not self.before_apply():
             return
         req = self.request()
+        self._expect_active = True
         self._run(lambda: self.client.apply(req))
 
     # --- AppImage system components --------------------------------------
@@ -203,6 +255,7 @@ class MainWindow(QWidget):
 
     def toggle(self):
         if self._active:
+            self._expect_active = False
             self._run(self.client.stop)
         else:
             self.apply()

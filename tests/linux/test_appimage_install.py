@@ -75,6 +75,10 @@ class AppImageInstallTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse((self.root / "opt").exists())
 
+    def test_default_sources_include_gui_staging_dir(self):
+        from zapret_gui_linux.helper import APPIMAGE_SOURCES
+        self.assertIn("/var/tmp/zapret-gui-stage-", APPIMAGE_SOURCES)
+
     def test_install_system_rejects_non_mount_source(self):
         run = Run()
         self.assertEqual(install_system(self.appdir, root=self.root, run=run), 2)
