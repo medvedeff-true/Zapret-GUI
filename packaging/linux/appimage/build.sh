@@ -9,21 +9,18 @@ src="$work/zapret-gui-$version"
 app="$work/AppDir"
 mkdir -p "$app/usr"
 
-# Relocatable CPython (python-build-standalone), verified against SHA256SUMS.
+# Relocatable CPython (python-build-standalone), verified against the release digest.
 api=https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest
 curl -fsSL "$api" > "$work/release.json"
-url=$(python3 - "$work/release.json" "$PY_MINOR" <<'PY'
+python3 - "$work/release.json" "$PY_MINOR" > "$work/python.asset" <<'PY'
 import json, re, sys
 data = json.load(open(sys.argv[1]))
-pat = re.compile(r"cpython-" + re.escape(sys.argv[2]) + r"\.\d+\+\d+-x86_64-unknown-linux-gnu-install_only\.tar\.gz$")
-names = [a["browser_download_url"] for a in data["assets"] if pat.search(a["name"])]
-print(names[0])
+pat = re.compile(r"^cpython-" + re.escape(sys.argv[2]) + r"\.\d+\+\d+-x86_64-unknown-linux-gnu-install_only_stripped\.tar\.gz$")
+asset = next(a for a in data["assets"] if pat.match(a["name"]))
+print(asset["browser_download_url"], asset["digest"].split(":", 1)[1])
 PY
-)
-sums=$(dirname "$url")/SHA256SUMS
+read -r url expected < "$work/python.asset"
 curl -fsSL -o "$work/python.tar.gz" "$url"
-curl -fsSL -o "$work/SHA256SUMS" "$sums"
-expected=$(grep " $(basename "$url")\$" "$work/SHA256SUMS" | cut -d' ' -f1)
 echo "$expected  $work/python.tar.gz" | sha256sum -c -
 tar -xzf "$work/python.tar.gz" -C "$app/usr"
 py="$app/usr/python/bin/python3"
