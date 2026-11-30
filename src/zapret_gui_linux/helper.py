@@ -153,7 +153,12 @@ def _cleanup(run) -> int:
     return EXIT_OK
 
 
-def _ai_dns_apply(paths: InstallPaths, stdin, hosts_file: Path) -> int:
+def _flush_resolver(run) -> None:
+    # systemd-resolved re-reads /etc/hosts lazily; drop cached answers now. Absent resolved is fine.
+    run(["resolvectl", "flush-caches"], capture_output=True, text=True)
+
+
+def _ai_dns_apply(paths: InstallPaths, stdin, hosts_file: Path, run) -> int:
     from zapret_gui.ai_dns import MAX_BUNDLE_BYTES, parse_bundle
 
     raw = stdin.read(MAX_BUNDLE_BYTES + 1)
@@ -172,10 +177,11 @@ def _ai_dns_apply(paths: InstallPaths, stdin, hosts_file: Path) -> int:
     if not backup.exists():
         _write_atomic(backup, hosts_block.strip_block(text))
     hosts_block.write_in_place(hosts_file, hosts_block.with_block(text, body))
+    _flush_resolver(run)
     return EXIT_OK
 
 
-def _ai_dns_remove(hosts_file: Path) -> int:
+def _ai_dns_remove(hosts_file: Path, run) -> int:
     try:
         text = hosts_file.read_text(encoding="utf-8")
     except OSError as exc:
@@ -183,6 +189,7 @@ def _ai_dns_remove(hosts_file: Path) -> int:
         return EXIT_SYSTEM
     if hosts_block.BEGIN in text:
         hosts_block.write_in_place(hosts_file, hosts_block.strip_block(text))
+    _flush_resolver(run)
     return EXIT_OK
 
 
@@ -258,7 +265,7 @@ def uninstall_system(*, root: Path = Path("/"), run=subprocess.run) -> int:
     run = _guarded(run)
     run(["systemctl", "disable", "--now", p.unit], capture_output=True, text=True)
     if root == Path("/"):
-        _ai_dns_remove(hosts_block.HOSTS_FILE)
+        _ai_dns_remove(hosts_block.HOSTS_FILE, run)
     run(delete_command(), capture_output=True, text=True)
     for path in (SYSTEMD_ETC / p.unit, POLKIT_ACTIONS / f"{p.polkit_action}.policy"):
         _rebase(root, path).unlink(missing_ok=True)
@@ -294,9 +301,9 @@ def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=
     if command == "cleanup":
         return _cleanup(run)
     if command == "ai-dns-apply":
-        return _ai_dns_apply(paths, stdin if stdin is not None else sys.stdin.buffer, hosts_file)
+        return _ai_dns_apply(paths, stdin if stdin is not None else sys.stdin.buffer, hosts_file, run)
     if command == "ai-dns-remove":
-        return _ai_dns_remove(hosts_file)
+        return _ai_dns_remove(hosts_file, run)
     if command == "install-system":
         # Only the GUI's one-off bootstrap (python -c) may install; the installed helper
         # must never replace itself from a user-supplied directory.

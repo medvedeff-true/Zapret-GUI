@@ -167,6 +167,15 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(main(["ai-dns-remove"], paths=self.p, run=FakeRun(), hosts_file=hosts), 0)
         self.assertEqual(hosts.read_text(), "127.0.0.1 localhost\n")
 
+    def test_ai_dns_flushes_resolver_cache(self):
+        hosts = self._hosts()
+        run = FakeRun()
+        main(["ai-dns-apply"], paths=self.p, stdin=io.BytesIO(b"31.58.216.201 chatgpt.com\n"), run=run, hosts_file=hosts)
+        self.assertIn(["resolvectl", "flush-caches"], run.calls)
+        run = FakeRun()
+        main(["ai-dns-remove"], paths=self.p, run=run, hosts_file=hosts)
+        self.assertIn(["resolvectl", "flush-caches"], run.calls)
+
     def test_ai_dns_apply_rejects_foreign_hosts_and_private_ips(self):
         hosts = self._hosts()
         for bundle in (b"31.58.216.201 bank.example.com\n", b"192.168.1.1 chatgpt.com\n", b"", b"\xff\xfe"):
