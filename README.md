@@ -169,7 +169,7 @@
 
 ### 🐧 Linux
 
-Linux-версия — отдельное лёгкое приложение с рабочим ядром: выбор стратегии, включение/выключение обхода, Game Filter, автозапуск при загрузке, пользовательские списки доменов и IP, Telegram-режим и значок в трее. Обход работает через `nfqws` (zapret) и nftables как служба systemd; пароль администратора спрашивается через polkit только при изменении настроек.
+Linux-версия — отдельное лёгкое приложение с рабочим ядром: выбор стратегии, включение/выключение обхода, Game Filter, автозапуск при загрузке, пользовательские списки доменов и IP, Telegram-режим, AI DNS и значок в трее. Обход работает через `nfqws` (zapret) и nftables как служба systemd; пароль администратора спрашивается через polkit только при изменении настроек.
 
 | Дистрибутив | Файл | Установка |
 |---|---|---|
@@ -181,7 +181,9 @@ Linux-версия — отдельное лёгкое приложение с �
 
 AppImage при первом включении предлагает установить системные компоненты (~150 МБ в `/opt/zapret-gui-appimage`); удалить их можно кнопкой «Удалить системные компоненты». Для AppImage в системе должны быть `systemd`, `polkit` и `nftables`.
 
-Пока **нет** в Linux-версии: режим «выбранные приложения», AI DNS, смена системного DNS, правка hosts, адаптивный подбор стратегий, автообновления, режим «только списки».
+**AI DNS** (ChatGPT, Gemini, AI Studio, Claude, Copilot, Grok, Perplexity и др.) подбирает рабочие relay-серверы так же, как в Windows-версии, и записывает их отдельным блоком в `/etc/hosts`; при выключении или удалении пакета блок убирается.
+
+Пока **нет** в Linux-версии: режим «выбранные приложения», смена системного DNS, правка hosts, адаптивный подбор стратегий, автообновления, режим «только списки».
 
 Сборка пакетов (нужен `podman`): `python3 tools/build_linux.py all` — результат в `dist/linux/`.
 
@@ -747,7 +749,7 @@ No installation required. Just:
 
 ### 🐧 Linux
 
-The Linux edition is a separate lightweight app with the working core: strategy selection, bypass on/off, Game Filter, start on boot, user domain and IP lists, Telegram mode and a tray icon. The bypass runs `nfqws` (zapret) with nftables as a systemd service; polkit asks for the administrator password only when settings change.
+The Linux edition is a separate lightweight app with the working core: strategy selection, bypass on/off, Game Filter, start on boot, user domain and IP lists, Telegram mode, AI DNS and a tray icon. The bypass runs `nfqws` (zapret) with nftables as a systemd service; polkit asks for the administrator password only when settings change.
 
 | Distribution | File | Install |
 |---|---|---|
@@ -759,7 +761,9 @@ The Linux edition is a separate lightweight app with the working core: strategy 
 
 On first enable the AppImage offers to install its system components (~150 MB in `/opt/zapret-gui-appimage`); remove them with the "Remove system components" button. The AppImage needs `systemd`, `polkit` and `nftables` on the host.
 
-**Not yet** in the Linux edition: per-application mode, AI DNS, system DNS switching, hosts editing, adaptive strategy search, auto-updates, "lists only" mode.
+**AI DNS** (ChatGPT, Gemini, AI Studio, Claude, Copilot, Grok, Perplexity and more) picks working relays the same way as the Windows edition and writes them as a separate block in `/etc/hosts`; the block is removed when you turn it off or uninstall the package.
+
+**Not yet** in the Linux edition: per-application mode, system DNS switching, hosts editing, adaptive strategy search, auto-updates, "lists only" mode.
 
 Building packages (needs `podman`): `python3 tools/build_linux.py all` — output goes to `dist/linux/`.
 
