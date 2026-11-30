@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import tempfile
@@ -151,3 +152,48 @@ class RuntimeSelectionTests(unittest.TestCase):
         ServiceClient(InstallPaths.appimage(), run=run, appdir=Path("/tmp/.mount_x")).uninstall_system()
         self.assertEqual(run.calls[0][0], ["pkexec", "/opt/zapret-gui-appimage/libexec/zapret-gui-helper",
                                             "uninstall-system"])
+
+
+class StrategyTestClientTests(unittest.TestCase):
+    class Proc:
+        def __init__(self, lines, code=0):
+            import io as _io
+            self.stdin = _io.StringIO()
+            self.stdout = _io.StringIO("".join(json.dumps(l) + "\n" for l in lines))
+            self.stderr = _io.StringIO("")
+            self.code = code
+            self.argv = None
+
+        def wait(self, timeout=None):
+            return self.code
+
+    def test_streams_events_and_returns_best(self):
+        lines = [{"event": "start", "strategy": "general"},
+                 {"event": "result", "strategy": "general", "ok": 24, "total": 24, "ms": 10},
+                 {"event": "done", "best": "general"}]
+        proc = self.Proc(lines)
+        seen = []
+
+        def popen(argv, **kwargs):
+            proc.argv = argv
+            return proc
+
+        client = ServiceClient(InstallPaths.system(), popen=popen)
+        result = client.test_strategies(["general"], seen.append)
+        self.assertEqual(proc.argv, ["pkexec", "/usr/libexec/zapret-gui/zapret-gui-helper", "test-strategies"])
+        self.assertEqual([e["event"] for e in seen], ["start", "result", "done"])
+        self.assertEqual((result.ok, result.message), (True, "general"))
+
+    def test_dismissed_password_is_cancel(self):
+        client = ServiceClient(InstallPaths.system(), popen=lambda argv, **kw: self.Proc([], code=126))
+        result = client.test_strategies([], lambda e: None)
+        self.assertTrue(result.cancelled)
+
+    def test_garbage_lines_are_ignored(self):
+        proc = self.Proc([])
+        proc.stdout = __import__("io").StringIO("not json\n" + json.dumps({"event": "done", "best": None}) + "\n")
+        seen = []
+        result = ServiceClient(InstallPaths.system(), popen=lambda argv, **kw: proc).test_strategies([], seen.append)
+        self.assertEqual(seen, [{"event": "done", "best": None}])
+        self.assertTrue(result.ok)
+        self.assertEqual(result.message, "")

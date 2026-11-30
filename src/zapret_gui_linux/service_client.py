@@ -28,10 +28,13 @@ _BOOTSTRAP = ("import sys; sys.path[:0] = [{share!r} + '/vendor', {share!r}]; "
 
 
 class ServiceClient:
-    def __init__(self, paths: InstallPaths, *, run=subprocess.run, appdir: Path | None = None):
+    def __init__(self, paths: InstallPaths, *, run=subprocess.run, appdir: Path | None = None,
+                 popen=subprocess.Popen):
         self.paths = paths
         self.appdir = appdir
         self._run = run
+        self._popen = popen
+        self._test_proc = None
 
     @classmethod
     def for_runtime(cls) -> "ServiceClient":
@@ -91,6 +94,48 @@ class ServiceClient:
 
     def stop(self) -> Result:
         return self._pkexec("stop")
+
+    def test_strategies(self, names: list[str], on_event) -> Result:
+        """Run the helper's strategy test; on_event(dict) per JSON line. message = best strategy."""
+        try:
+            proc = self._popen(["pkexec", str(self.paths.helper), "test-strategies"], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        except FileNotFoundError:
+            return Result(False, False, "pkexec not found: install polkit")
+        self._test_proc = proc
+        best = ""
+        try:
+            proc.stdin.write(json.dumps({"strategies": names}))
+            proc.stdin.close()
+            for line in proc.stdout:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get("event") == "done":
+                    best = event.get("best") or ""
+                on_event(event)
+        except (OSError, ValueError):
+            pass  # cancelled: stdout closed by cancel_test()
+        finally:
+            self._test_proc = None
+        code = proc.wait()
+        if code == PKEXEC_DISMISSED:
+            return Result(False, True, "")
+        if code != 0:
+            return Result(False, False, (proc.stderr.read() or "").strip() or f"exit {code}")
+        return Result(True, False, best)
+
+    def cancel_test(self) -> None:
+        """Closing our end makes the helper's next write fail; it then restores everything."""
+        proc = self._test_proc
+        if proc is not None:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
 
     def ai_dns_apply(self, bundle: str) -> Result:
         return self._pkexec("ai-dns-apply", data=bundle.encode("utf-8"))

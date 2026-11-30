@@ -45,6 +45,7 @@ install:
 	install -m 0644 "$(CORE)"/bin/*.bin "$(DESTDIR)$(SHAREDIR)/core/bin/"
 	install -m 0644 "$(CORE)"/lists/*.txt "$(DESTDIR)$(SHAREDIR)/core/lists/"
 	install -m 0644 "$(CORE)/LICENSE.txt" "$(DESTDIR)$(SHAREDIR)/core/"
+	install -D -m 0644 "$(CORE)/utils/targets.txt" "$(DESTDIR)$(SHAREDIR)/core/utils/targets.txt"
 	install -m 0644 "$(ROOT)"/resources/flags/*.png "$(ROOT)"/resources/flags/*.ico "$(DESTDIR)$(SHAREDIR)/flags/"
 	# Vendored Python dependencies
 	if [ -n "$(VENDOR)" ]; then cp -r "$(VENDOR)" "$(DESTDIR)$(SHAREDIR)/vendor"; \

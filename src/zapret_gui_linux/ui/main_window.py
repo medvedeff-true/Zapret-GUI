@@ -19,6 +19,7 @@ from zapret_gui_linux.strategy import list_strategies
 from zapret_gui_linux.ui.lists_dialog import ListsDialog
 from zapret_gui_linux.ui.telegram_panel import TelegramPanel
 from zapret_gui_linux.ui.ai_dns_panel import AiDnsPanel
+from zapret_gui_linux.ui.strategy_test_dialog import StrategyTestDialog
 from zapret_gui_linux.ui.tray import Tray
 from zapret_gui_linux.ui.worker import Worker
 
@@ -67,6 +68,8 @@ class MainWindow(QWidget):
 
         self.lists_button = QPushButton()
         self.lists_button.clicked.connect(self._edit_lists)
+        self.test_button = QPushButton()
+        self.test_button.clicked.connect(self._test_strategies)
 
         self.lang_button = QToolButton()
         self.lang_button.clicked.connect(self._switch_language)
@@ -99,7 +102,10 @@ class MainWindow(QWidget):
         layout.addWidget(self.status)
         layout.addWidget(self.toggle_button)
         layout.addLayout(self.form)
-        layout.addWidget(self.lists_button)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.lists_button)
+        buttons.addWidget(self.test_button)
+        layout.addLayout(buttons)
         layout.addLayout(self.extra)
         layout.addStretch(1)
         layout.addWidget(self.message)
@@ -155,6 +161,8 @@ class MainWindow(QWidget):
             self.game_filter.setItemText(index, tr(f"gf_{mode}"))
         self.autostart.setText(tr("autostart"))
         self.lists_button.setText(tr("lists"))
+        self.test_button.setText(tr("test_strategies"))
+        self.test_button.setEnabled(not self._busy)
         if self.uninstall_button is not None:
             self.uninstall_button.setText(tr("uninstall_components"))
             self.uninstall_button.setVisible(self.client.helper_installed())
@@ -273,6 +281,26 @@ class MainWindow(QWidget):
     def _edit_lists(self):
         if ListsDialog(self).exec() and self._active:
             self.apply()
+
+    def _test_strategies(self):
+        if self.before_apply is not None and not self.before_apply():
+            return
+        model = self.strategy.model()
+        names = [self.strategy.itemText(i) for i in range(self.strategy.count()) if model.item(i).isEnabled()]
+        dialog = StrategyTestDialog(self.client, names, self)
+        self.timer.stop()
+        try:
+            accepted = dialog.exec() and dialog.best
+        finally:
+            self.timer.start()
+        if accepted:
+            self.strategy.blockSignals(True)
+            self.strategy.setCurrentText(dialog.best)
+            self.strategy.blockSignals(False)
+            self.settings.setValue("strategy", dialog.best)
+            self.apply()
+        else:
+            self.refresh()
 
     def _switch_language(self):
         i18n.set_language("en" if i18n.language() == "ru" else "ru")

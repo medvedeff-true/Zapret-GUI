@@ -16,6 +16,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 
 from zapret_gui_linux import config as cfg
 from zapret_gui_linux.engine import build_argv, dry_run
@@ -24,7 +25,8 @@ from zapret_gui_linux import hosts as hosts_block
 from zapret_gui_linux.paths import APPIMAGE_ROOT, InstallPaths
 from zapret_gui_linux.strategy import StrategyParseError, list_strategies, parse_strategy
 
-PKEXEC_COMMANDS = {"apply", "stop", "install-system", "uninstall-system", "ai-dns-apply", "ai-dns-remove"}
+PKEXEC_COMMANDS = {"apply", "stop", "install-system", "uninstall-system", "ai-dns-apply", "ai-dns-remove",
+                   "test-strategies"}
 EXIT_OK, EXIT_REQUEST, EXIT_SYSTEM = 0, 2, 3
 APPIMAGE_SOURCES = ("/var/tmp/zapret-gui-stage-", "/tmp/appimage_extracted_")
 SYSTEMD_ETC = Path("/etc/systemd/system")
@@ -153,6 +155,88 @@ def _cleanup(run) -> int:
     return EXIT_OK
 
 
+STRATEGY_START_DELAY = 1.0
+
+
+def _test_strategies(paths: InstallPaths, stdin, run, popen, prober, sleep, out) -> int:
+    """Try strategies one by one with a temporary nfqws; stream JSON lines; always clean up."""
+    from zapret_gui_linux.probe import load_targets, probe_targets, rank
+
+    catalog = list_strategies(paths.core_dir)
+    try:
+        data = json.loads(stdin.read(64 * 1024).decode("utf-8") or "{}")
+        names = data.get("strategies") or catalog
+        if not isinstance(names, list) or not all(isinstance(n, str) and n in catalog for n in names):
+            raise ValueError("unknown strategy")
+    except (ValueError, AttributeError, UnicodeDecodeError) as exc:
+        _err(f"invalid request: {exc}")
+        return EXIT_REQUEST
+    targets = load_targets(paths.core_dir / "utils" / "targets.txt")
+    if not targets:
+        _err("no test targets")
+        return EXIT_REQUEST
+    try:
+        gf = cfg.load_config(paths.config_file).game_filter
+    except cfg.RequestError:
+        gf = cfg.GameFilter()
+    prober = prober or (lambda urls: probe_targets(urls))
+
+    def emit(event: dict) -> None:
+        out.write(json.dumps(event, ensure_ascii=False) + "\n")
+        out.flush()
+
+    was_active = _systemctl(run, "is-active", "--quiet", paths.unit).returncode == 0
+    _systemctl(run, "stop", paths.unit)
+    _prepare_lists(paths)
+    results: list[dict] = []
+    proc = None
+    try:
+        for index, name in enumerate(names):
+            emit({"event": "start", "strategy": name, "index": index, "count": len(names)})
+            result = {"event": "result", "strategy": name}
+            try:
+                strategy = parse_strategy(paths.core_dir / f"{name}.bat", bin_dir=paths.bin_dir,
+                                          lists_dir=paths.lists_dir, game_tcp=gf.tcp_ports(), game_udp=gf.udp_ports())
+                argv = build_argv(paths.nfqws, strategy)
+                ok, message = dry_run(argv, runner=run)
+                if not ok:
+                    raise RuntimeError(message.splitlines()[-1] if message else "dry-run failed")
+                run(delete_command(), capture_output=True, text=True)
+                loaded = run(["nft", "-f", "-"], input=build_ruleset(strategy.wf_tcp, strategy.wf_udp),
+                             capture_output=True, text=True)
+                if loaded.returncode != 0:
+                    raise RuntimeError("nft: " + loaded.stderr.strip())
+                proc = popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                sleep(STRATEGY_START_DELAY)
+                if proc.poll() is not None:
+                    raise RuntimeError("nfqws exited")
+                result.update(prober(targets))
+            except (StrategyParseError, RuntimeError, OSError) as exc:
+                result["error"] = str(exc)
+            finally:
+                if proc is not None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    proc = None
+                run(delete_command(), capture_output=True, text=True)
+            results.append(result)
+            emit(result)
+        best = rank(results)
+        emit({"event": "done", "best": best[0]["strategy"] if best else None})
+    except BrokenPipeError:
+        pass  # the GUI closed the dialog: stop testing
+    finally:
+        if proc is not None:
+            proc.kill()
+        run(delete_command(), capture_output=True, text=True)
+        if was_active:
+            _systemctl(run, "start", paths.unit)
+    return EXIT_OK
+
+
 def _flush_resolver(run) -> None:
     # systemd-resolved re-reads /etc/hosts lazily; drop cached answers now. Absent resolved is fine.
     run(["resolvectl", "flush-caches"], capture_output=True, text=True)
@@ -276,7 +360,8 @@ def uninstall_system(*, root: Path = Path("/"), run=subprocess.run) -> int:
 
 
 def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=subprocess.run,
-         execv=os.execv, entry: str | None = None, hosts_file: Path = hosts_block.HOSTS_FILE) -> int:
+         execv=os.execv, entry: str | None = None, hosts_file: Path = hosts_block.HOSTS_FILE,
+         popen=subprocess.Popen, prober=None, sleep=time.sleep, out=None) -> int:
     if not argv:
         _err("usage: zapret-gui-helper {apply|stop|status|run|cleanup}")
         return EXIT_REQUEST
@@ -300,6 +385,9 @@ def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=
         return _run(paths, run, execv)
     if command == "cleanup":
         return _cleanup(run)
+    if command == "test-strategies":
+        return _test_strategies(paths, stdin if stdin is not None else sys.stdin.buffer, run, popen, prober,
+                                sleep, out if out is not None else sys.stdout)
     if command == "ai-dns-apply":
         return _ai_dns_apply(paths, stdin if stdin is not None else sys.stdin.buffer, hosts_file, run)
     if command == "ai-dns-remove":
