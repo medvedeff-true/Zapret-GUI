@@ -1,7 +1,7 @@
 #!/bin/sh
 # Usage (inside container): build.sh <tarball> <outdir> <version> <dist>
 set -eu
-tarball=$1 out=$2 version=$3 dist=$4
+tarball=$1 out=$2 version=$3 dist=${4:-%{nil}}
 top=$(mktemp -d)
 mkdir -p "$top/SOURCES" "$top/SPECS"
 cp "$tarball" "$top/SOURCES/"
