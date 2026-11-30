@@ -181,9 +181,11 @@ Linux-версия — отдельное лёгкое приложение с �
 
 AppImage при первом включении предлагает установить системные компоненты (~150 МБ в `/opt/zapret-gui-appimage`); удалить их можно кнопкой «Удалить системные компоненты». Для AppImage в системе должны быть `systemd`, `polkit` и `nftables`.
 
+**Подбор стратегии**: кнопка «Подобрать стратегию…» по очереди проверяет все стратегии на сайтах из `utils/targets.txt` (Discord, YouTube, Google, Cloudflare; TLS 1.2 и 1.3) и предлагает применить лучшую — с наибольшим числом успешных проверок и наименьшей задержкой. Занимает 2–3 минуты, на это время обход выключается.
+
 **AI DNS** (ChatGPT, Gemini, AI Studio, Claude, Copilot, Grok, Perplexity и др.) подбирает рабочие relay-серверы так же, как в Windows-версии, и записывает их отдельным блоком в `/etc/hosts`; при выключении или удалении пакета блок убирается.
 
-Пока **нет** в Linux-версии: режим «выбранные приложения», смена системного DNS, правка hosts, адаптивный подбор стратегий, автообновления, режим «только списки».
+Пока **нет** в Linux-версии: режим «выбранные приложения», смена системного DNS, правка hosts (кроме AI DNS), адаптивный подбор стратегий нового поколения, автообновления, режим «только списки».
 
 Сборка пакетов (нужен `podman`): `python3 tools/build_linux.py all` — результат в `dist/linux/`.
 
@@ -761,9 +763,11 @@ The Linux edition is a separate lightweight app with the working core: strategy 
 
 On first enable the AppImage offers to install its system components (~150 MB in `/opt/zapret-gui-appimage`); remove them with the "Remove system components" button. The AppImage needs `systemd`, `polkit` and `nftables` on the host.
 
+**Strategy search**: "Find best strategy…" tries every strategy against the sites in `utils/targets.txt` (Discord, YouTube, Google, Cloudflare; TLS 1.2 and 1.3) and offers to apply the best one — most successful checks, then lowest latency. Takes 2–3 minutes; the bypass is paused meanwhile.
+
 **AI DNS** (ChatGPT, Gemini, AI Studio, Claude, Copilot, Grok, Perplexity and more) picks working relays the same way as the Windows edition and writes them as a separate block in `/etc/hosts`; the block is removed when you turn it off or uninstall the package.
 
-**Not yet** in the Linux edition: per-application mode, system DNS switching, hosts editing, adaptive strategy search, auto-updates, "lists only" mode.
+**Not yet** in the Linux edition: per-application mode, system DNS switching, hosts editing (besides AI DNS), next-generation adaptive strategy search, auto-updates, "lists only" mode.
 
 Building packages (needs `podman`): `python3 tools/build_linux.py all` — output goes to `dist/linux/`.
 
