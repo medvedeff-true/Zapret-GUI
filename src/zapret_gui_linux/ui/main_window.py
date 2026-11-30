@@ -16,6 +16,7 @@ from zapret_gui_linux.i18n import tr
 from zapret_gui_linux.service_client import Result, ServiceClient, read_user_lists
 from zapret_gui_linux.strategy import list_strategies
 from zapret_gui_linux.ui.lists_dialog import ListsDialog
+from zapret_gui_linux.ui.telegram_panel import TelegramPanel
 from zapret_gui_linux.ui.tray import Tray
 from zapret_gui_linux.ui.worker import Worker
 
@@ -36,7 +37,7 @@ class MainWindow(QWidget):
         self.before_apply = None  # hook: callable() -> bool, used by the AppImage installer
 
         self.setWindowIcon(QIcon(str(self.flags / "Z.ico")))
-        self.setFixedSize(440, 540)
+        self.setFixedSize(440, 640)
 
         self.logo = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
         self.status = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
@@ -76,6 +77,8 @@ class MainWindow(QWidget):
         self.form.addRow(self.autostart)
 
         self.extra = QVBoxLayout()  # Telegram panel and AppImage controls are added here
+        self.telegram = TelegramPanel(self)
+        self.extra.addWidget(self.telegram)
 
         top = QHBoxLayout()
         top.addStretch(1)
@@ -200,6 +203,7 @@ class MainWindow(QWidget):
 
     def quit_app(self):
         self._quitting = True
+        self.telegram.shutdown()
         QApplication.instance().quit()
 
     def closeEvent(self, event):
@@ -208,6 +212,7 @@ class MainWindow(QWidget):
             self.hide()
             return
         self._quitting = True
+        self.telegram.shutdown()
         QApplication.instance().quit()
         event.accept()
 
