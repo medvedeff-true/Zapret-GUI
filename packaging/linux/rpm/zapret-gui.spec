@@ -47,6 +47,7 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 if [ $1 -eq 0 ]; then
     systemctl disable --now zapret-gui.service >/dev/null 2>&1 || :
     nft delete table inet zapretgui >/dev/null 2>&1 || :
+    /usr/libexec/zapret-gui/zapret-gui-helper ai-dns-remove >/dev/null 2>&1 || :
 fi
 
 %postun

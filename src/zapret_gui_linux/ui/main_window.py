@@ -18,6 +18,7 @@ from zapret_gui_linux.service_client import Result, ServiceClient, read_user_lis
 from zapret_gui_linux.strategy import list_strategies
 from zapret_gui_linux.ui.lists_dialog import ListsDialog
 from zapret_gui_linux.ui.telegram_panel import TelegramPanel
+from zapret_gui_linux.ui.ai_dns_panel import AiDnsPanel
 from zapret_gui_linux.ui.tray import Tray
 from zapret_gui_linux.ui.worker import Worker
 
@@ -38,7 +39,7 @@ class MainWindow(QWidget):
         self.before_apply = None  # hook: callable() -> bool, used by the AppImage installer
 
         self.setWindowIcon(QIcon(str(self.flags / "Z.ico")))
-        self.setFixedSize(440, 640)
+        self.setFixedSize(440, 760)
 
         self.logo = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
         self.status = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
@@ -80,6 +81,8 @@ class MainWindow(QWidget):
         self.extra = QVBoxLayout()  # Telegram panel and AppImage controls are added here
         self.telegram = TelegramPanel(self)
         self.extra.addWidget(self.telegram)
+        self.ai_dns = AiDnsPanel(client, resources / "core" / "lists" / "dns_malw_hosts_seed.txt", self)
+        self.extra.addWidget(self.ai_dns)
         self.uninstall_button = None
         if client.is_appimage:
             self.before_apply = self._ensure_components

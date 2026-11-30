@@ -55,6 +55,22 @@ class ServiceClientTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn("pkexec", result.message)
 
+    def test_ai_dns_apply_and_state(self):
+        run = Runner()
+        client = ServiceClient(InstallPaths.system(), run=run)
+        self.assertTrue(client.ai_dns_apply("1.2.3.4 chatgpt.com\n").ok)
+        argv, kwargs = run.calls[0]
+        self.assertEqual(argv, ["pkexec", "/usr/libexec/zapret-gui/zapret-gui-helper", "ai-dns-apply"])
+        self.assertEqual(kwargs["input"], b"1.2.3.4 chatgpt.com\n")
+        client.ai_dns_remove()
+        self.assertEqual(run.calls[1][0][-1], "ai-dns-remove")
+        with tempfile.TemporaryDirectory() as tmp:
+            hosts = Path(tmp) / "hosts"
+            hosts.write_text("127.0.0.1 localhost\n")
+            self.assertFalse(client.ai_dns_active(hosts))
+            hosts.write_text("# BEGIN zapret-gui ai-dns\n1.2.3.4 grok.com\n# END zapret-gui ai-dns\n")
+            self.assertTrue(client.ai_dns_active(hosts))
+
     def test_is_active_uses_systemctl_without_root(self):
         run = Runner(0)
         self.assertTrue(ServiceClient(InstallPaths.appimage(), run=run).is_active())

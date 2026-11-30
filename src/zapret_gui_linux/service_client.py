@@ -92,6 +92,20 @@ class ServiceClient:
     def stop(self) -> Result:
         return self._pkexec("stop")
 
+    def ai_dns_apply(self, bundle: str) -> Result:
+        return self._pkexec("ai-dns-apply", data=bundle.encode("utf-8"))
+
+    def ai_dns_remove(self) -> Result:
+        return self._pkexec("ai-dns-remove")
+
+    @staticmethod
+    def ai_dns_active(hosts_file: Path = Path("/etc/hosts")) -> bool:
+        from zapret_gui_linux.hosts import BEGIN
+        try:
+            return BEGIN in hosts_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+
     def is_active(self) -> bool:
         try:
             return self._run(["systemctl", "is-active", "--quiet", self.paths.unit],

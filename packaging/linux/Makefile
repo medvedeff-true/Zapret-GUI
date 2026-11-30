@@ -37,7 +37,9 @@ install:
 	# Python code (only what the Linux edition imports)
 	cd "$(SRC)" && find zapret_gui_linux tg_ws_proxy_vendor -name '*.py' -o -name LICENSE | \
 	    while read f; do install -D -m 0644 "$$f" "$(DESTDIR)$(SHAREDIR)/$$f"; done
-	install -m 0644 "$(SRC)/zapret_gui/__init__.py" "$(SRC)/zapret_gui/telegram_proxy.py" "$(DESTDIR)$(SHAREDIR)/zapret_gui/"
+	install -m 0644 "$(SRC)/zapret_gui/__init__.py" "$(SRC)/zapret_gui/telegram_proxy.py" \
+	    "$(SRC)/zapret_gui/ai_dns.py" "$(SRC)/zapret_gui/ai_dns_sources.py" "$(SRC)/zapret_gui/hosts_transaction.py" \
+	    "$(DESTDIR)$(SHAREDIR)/zapret_gui/"
 	# Strategies and payloads (no Windows binaries)
 	install -m 0644 "$(CORE)/general.bat" "$(CORE)"/general\ \(*\).bat "$(DESTDIR)$(SHAREDIR)/core/"
 	install -m 0644 "$(CORE)"/bin/*.bin "$(DESTDIR)$(SHAREDIR)/core/bin/"

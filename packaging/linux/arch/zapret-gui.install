@@ -10,6 +10,7 @@ post_upgrade() {
 pre_remove() {
     systemctl disable --now zapret-gui.service >/dev/null 2>&1 || true
     nft delete table inet zapretgui >/dev/null 2>&1 || true
+    /usr/libexec/zapret-gui/zapret-gui-helper ai-dns-remove >/dev/null 2>&1 || true
 }
 
 post_remove() {

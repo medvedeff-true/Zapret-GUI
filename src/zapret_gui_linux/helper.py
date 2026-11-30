@@ -20,10 +20,11 @@ import sys
 from zapret_gui_linux import config as cfg
 from zapret_gui_linux.engine import build_argv, dry_run
 from zapret_gui_linux.firewall import build_ruleset, delete_command
+from zapret_gui_linux import hosts as hosts_block
 from zapret_gui_linux.paths import APPIMAGE_ROOT, InstallPaths
 from zapret_gui_linux.strategy import StrategyParseError, list_strategies, parse_strategy
 
-PKEXEC_COMMANDS = {"apply", "stop", "install-system", "uninstall-system"}
+PKEXEC_COMMANDS = {"apply", "stop", "install-system", "uninstall-system", "ai-dns-apply", "ai-dns-remove"}
 EXIT_OK, EXIT_REQUEST, EXIT_SYSTEM = 0, 2, 3
 APPIMAGE_SOURCES = ("/var/tmp/zapret-gui-stage-", "/tmp/appimage_extracted_")
 SYSTEMD_ETC = Path("/etc/systemd/system")
@@ -152,6 +153,39 @@ def _cleanup(run) -> int:
     return EXIT_OK
 
 
+def _ai_dns_apply(paths: InstallPaths, stdin, hosts_file: Path) -> int:
+    from zapret_gui.ai_dns import MAX_BUNDLE_BYTES, parse_bundle
+
+    raw = stdin.read(MAX_BUNDLE_BYTES + 1)
+    try:
+        mappings = parse_bundle(raw.decode("utf-8"))  # only public IPs and AI-service hosts survive
+    except (UnicodeDecodeError, ValueError) as exc:
+        _err(f"invalid AI DNS bundle: {exc}")
+        return EXIT_REQUEST
+    raw_lines = [line for line in raw.decode("utf-8").splitlines() if line.split("#", 1)[0].strip()]
+    if not mappings or len(raw_lines) != sum(len(v) for v in mappings.values()):
+        _err("AI DNS bundle contains entries outside the AI service catalog")
+        return EXIT_REQUEST
+    body = "".join(f"{ips[0]} {host}\n" for host, ips in sorted(mappings.items()))
+    text = hosts_file.read_text(encoding="utf-8")
+    backup = paths.state_dir / "hosts.before-ai-dns"
+    if not backup.exists():
+        _write_atomic(backup, hosts_block.strip_block(text))
+    hosts_block.write_in_place(hosts_file, hosts_block.with_block(text, body))
+    return EXIT_OK
+
+
+def _ai_dns_remove(hosts_file: Path) -> int:
+    try:
+        text = hosts_file.read_text(encoding="utf-8")
+    except OSError as exc:
+        _err(str(exc))
+        return EXIT_SYSTEM
+    if hosts_block.BEGIN in text:
+        hosts_block.write_in_place(hosts_file, hosts_block.strip_block(text))
+    return EXIT_OK
+
+
 def _rebase(root: Path, path: Path) -> Path:
     return Path(root) / Path(path).relative_to("/")
 
@@ -223,6 +257,8 @@ def uninstall_system(*, root: Path = Path("/"), run=subprocess.run) -> int:
     p = InstallPaths.appimage()
     run = _guarded(run)
     run(["systemctl", "disable", "--now", p.unit], capture_output=True, text=True)
+    if root == Path("/"):
+        _ai_dns_remove(hosts_block.HOSTS_FILE)
     run(delete_command(), capture_output=True, text=True)
     for path in (SYSTEMD_ETC / p.unit, POLKIT_ACTIONS / f"{p.polkit_action}.policy"):
         _rebase(root, path).unlink(missing_ok=True)
@@ -233,7 +269,7 @@ def uninstall_system(*, root: Path = Path("/"), run=subprocess.run) -> int:
 
 
 def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=subprocess.run,
-         execv=os.execv, entry: str | None = None) -> int:
+         execv=os.execv, entry: str | None = None, hosts_file: Path = hosts_block.HOSTS_FILE) -> int:
     if not argv:
         _err("usage: zapret-gui-helper {apply|stop|status|run|cleanup}")
         return EXIT_REQUEST
@@ -257,6 +293,10 @@ def main(argv: list[str], *, paths: InstallPaths | None = None, stdin=None, run=
         return _run(paths, run, execv)
     if command == "cleanup":
         return _cleanup(run)
+    if command == "ai-dns-apply":
+        return _ai_dns_apply(paths, stdin if stdin is not None else sys.stdin.buffer, hosts_file)
+    if command == "ai-dns-remove":
+        return _ai_dns_remove(hosts_file)
     if command == "install-system":
         # Only the GUI's one-off bootstrap (python -c) may install; the installed helper
         # must never replace itself from a user-supplied directory.

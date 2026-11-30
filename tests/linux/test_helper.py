@@ -149,6 +149,32 @@ class HelperTests(unittest.TestCase):
         self.assertIsNone(execv.argv)
         self.assertIn("dry-run", err.getvalue())
 
+    def _hosts(self):
+        hosts = self.p.state_dir.parent / "hosts"
+        hosts.write_text("127.0.0.1 localhost\n")
+        return hosts
+
+    def test_ai_dns_apply_writes_managed_block(self):
+        hosts = self._hosts()
+        os.environ["PKEXEC_UID"] = "1000"
+        bundle = b"31.58.216.201 chatgpt.com\n31.58.216.201 claude.ai\n"
+        self.assertEqual(main(["ai-dns-apply"], paths=self.p, stdin=io.BytesIO(bundle), run=FakeRun(),
+                              hosts_file=hosts), 0)
+        text = hosts.read_text()
+        self.assertTrue(text.startswith("127.0.0.1 localhost\n"))
+        self.assertIn("31.58.216.201 chatgpt.com\n", text)
+        self.assertTrue((self.p.state_dir / "hosts.before-ai-dns").is_file())
+        self.assertEqual(main(["ai-dns-remove"], paths=self.p, run=FakeRun(), hosts_file=hosts), 0)
+        self.assertEqual(hosts.read_text(), "127.0.0.1 localhost\n")
+
+    def test_ai_dns_apply_rejects_foreign_hosts_and_private_ips(self):
+        hosts = self._hosts()
+        for bundle in (b"31.58.216.201 bank.example.com\n", b"192.168.1.1 chatgpt.com\n", b"", b"\xff\xfe"):
+            with patch("sys.stderr", io.StringIO()):
+                code = main(["ai-dns-apply"], paths=self.p, stdin=io.BytesIO(bundle), run=FakeRun(), hosts_file=hosts)
+            self.assertEqual(code, 2, bundle)
+        self.assertEqual(hosts.read_text(), "127.0.0.1 localhost\n")
+
     def test_unknown_command(self):
         self.assertEqual(main(["bogus"], paths=self.p, run=FakeRun()), 2)
         self.assertEqual(main([], paths=self.p, run=FakeRun()), 2)

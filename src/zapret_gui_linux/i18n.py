@@ -42,6 +42,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "uninstall_components": "Удалить системные компоненты",
         "uninstall_components_q": "Удалить системные компоненты Zapret GUI и остановить обход?",
         "done": "Готово",
+        "ai_dns": "AI DNS (ChatGPT, Gemini, Claude…)",
+        "ai_dns_refresh": "Обновить",
+        "ai_dns_searching": "Подбираю рабочие серверы…",
+        "ai_dns_none": "Не нашлось ни одного рабочего сервера",
+        "ai_dns_summary": "Работает: {ok} из {total}",
+        "ai_dns_off": "Выключено",
     },
     "en": {
         "app_title": "Zapret GUI",
@@ -80,6 +86,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "uninstall_components": "Remove system components",
         "uninstall_components_q": "Remove Zapret GUI system components and stop the bypass?",
         "done": "Done",
+        "ai_dns": "AI DNS (ChatGPT, Gemini, Claude…)",
+        "ai_dns_refresh": "Refresh",
+        "ai_dns_searching": "Looking for working relays…",
+        "ai_dns_none": "No working relay found",
+        "ai_dns_summary": "Working: {ok} of {total}",
+        "ai_dns_off": "Off",
     },
 }
 
