@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Zapret GUI
+GenericName=DPI bypass
+GenericName[ru]=Обход блокировок
+Comment=Graphical front-end for zapret (nfqws)
+Comment[ru]=Графическая оболочка для zapret (nfqws)
+Exec=zapret-gui
+Icon=zapret-gui
+Terminal=false
+Categories=Network;Utility;
+Keywords=zapret;dpi;bypass;telegram;
