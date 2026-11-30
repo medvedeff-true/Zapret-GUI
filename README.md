@@ -167,6 +167,24 @@
 
 > ⚠️ Если Windows выдаёт предупреждение, нажмите **Подробнее → Всё равно запустить**
 
+### 🐧 Linux
+
+Linux-версия — отдельное лёгкое приложение с рабочим ядром: выбор стратегии, включение/выключение обхода, Game Filter, автозапуск при загрузке, пользовательские списки доменов и IP, Telegram-режим и значок в трее. Обход работает через `nfqws` (zapret) и nftables как служба systemd; пароль администратора спрашивается через polkit только при изменении настроек.
+
+| Дистрибутив | Файл | Установка |
+|---|---|---|
+| Fedora 40+ | `zapret-gui-<версия>-1.x86_64.rpm` | `sudo dnf install ./zapret-gui-*.x86_64.rpm` |
+| openSUSE Tumbleweed | `zapret-gui-<версия>-1.suse.x86_64.rpm` | `sudo zypper install --allow-unsigned-rpm ./zapret-gui-*.suse.x86_64.rpm` |
+| Debian 12+, Ubuntu 24.04+, Mint 22+ | `zapret-gui_<версия>-1_amd64.deb` | `sudo apt install ./zapret-gui_*_amd64.deb` |
+| Arch, Manjaro, EndeavourOS | `zapret-gui-<версия>-1-x86_64.pkg.tar.zst` | `sudo pacman -U zapret-gui-*.pkg.tar.zst` |
+| Любой другой (в т.ч. Ubuntu 22.04 / Mint 21) | `ZapretGUI-<версия>-x86_64.AppImage` | `chmod +x ZapretGUI-*.AppImage && ./ZapretGUI-*.AppImage` |
+
+AppImage при первом включении предлагает установить системные компоненты (~150 МБ в `/opt/zapret-gui-appimage`); удалить их можно кнопкой «Удалить системные компоненты». Для AppImage в системе должны быть `systemd`, `polkit` и `nftables`.
+
+Пока **нет** в Linux-версии: режим «выбранные приложения», AI DNS, смена системного DNS, правка hosts, адаптивный подбор стратегий, автообновления, режим «только списки».
+
+Сборка пакетов (нужен `podman`): `python3 tools/build_linux.py all` — результат в `dist/linux/`.
+
 ---
 
 ## 🚀 Как пользоваться
@@ -726,6 +744,24 @@ No installation required. Just:
 2. Run `Zapret_GUI.exe` (optionally as administrator)
 
 > ⚠️ If Windows warns you, click **More info → Run anyway**
+
+### 🐧 Linux
+
+The Linux edition is a separate lightweight app with the working core: strategy selection, bypass on/off, Game Filter, start on boot, user domain and IP lists, Telegram mode and a tray icon. The bypass runs `nfqws` (zapret) with nftables as a systemd service; polkit asks for the administrator password only when settings change.
+
+| Distribution | File | Install |
+|---|---|---|
+| Fedora 40+ | `zapret-gui-<version>-1.x86_64.rpm` | `sudo dnf install ./zapret-gui-*.x86_64.rpm` |
+| openSUSE Tumbleweed | `zapret-gui-<version>-1.suse.x86_64.rpm` | `sudo zypper install --allow-unsigned-rpm ./zapret-gui-*.suse.x86_64.rpm` |
+| Debian 12+, Ubuntu 24.04+, Mint 22+ | `zapret-gui_<version>-1_amd64.deb` | `sudo apt install ./zapret-gui_*_amd64.deb` |
+| Arch, Manjaro, EndeavourOS | `zapret-gui-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U zapret-gui-*.pkg.tar.zst` |
+| Anything else (incl. Ubuntu 22.04 / Mint 21) | `ZapretGUI-<version>-x86_64.AppImage` | `chmod +x ZapretGUI-*.AppImage && ./ZapretGUI-*.AppImage` |
+
+On first enable the AppImage offers to install its system components (~150 MB in `/opt/zapret-gui-appimage`); remove them with the "Remove system components" button. The AppImage needs `systemd`, `polkit` and `nftables` on the host.
+
+**Not yet** in the Linux edition: per-application mode, AI DNS, system DNS switching, hosts editing, adaptive strategy search, auto-updates, "lists only" mode.
+
+Building packages (needs `podman`): `python3 tools/build_linux.py all` — output goes to `dist/linux/`.
 
 ---
 
