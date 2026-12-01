@@ -6,21 +6,26 @@ its generated spec below ``build/``; this tracked file is useful for IDE and
 manual PyInstaller invocations.
 """
 from pathlib import Path
+import sys
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(SPECPATH).resolve().parent
+IS_LINUX = sys.platform == "linux"
 SRC_DIR = ROOT / "src"
 RESOURCES_DIR = ROOT / "resources"
 
 _datas = [
     (str(RESOURCES_DIR / "flags"), "flags"),
     (str(RESOURCES_DIR / "core"), "core"),
-    (str(RESOURCES_DIR / "adaptive-runtime"), "adaptive-runtime"),
     (str(SRC_DIR / "zapret_gui" / "app_modules"), "app_modules"),
-    (str(RESOURCES_DIR / "background_service" / "ZapretGUI.Service.exe"), "background_service"),
     (str(SRC_DIR / "tg_ws_proxy_vendor" / "LICENSE"), "licenses/tg-ws-proxy"),
 ]
+if not IS_LINUX:
+    _datas += [
+        (str(RESOURCES_DIR / "adaptive-runtime"), "adaptive-runtime"),
+        (str(RESOURCES_DIR / "background_service" / "ZapretGUI.Service.exe"), "background_service"),
+    ]
 _datas += collect_data_files("certifi")
 
 _hiddenimports = [
@@ -85,6 +90,6 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    version=str(ROOT / "version.txt"),
+    version=None if IS_LINUX else str(ROOT / "version.txt"),
     icon=[str(RESOURCES_DIR / "flags" / "Z.ico")],
 )

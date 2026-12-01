@@ -325,6 +325,7 @@ class AiDnsRelaySelectionTests(unittest.TestCase):
 
     def test_last_good_updated_only_after_successful_service_publication(self):
         import EzUnBlock as app
+        from bypass_service import controller
         from PyQt6.QtCore import QSettings
         for service_ok in (False, True):
             with self.subTest(service_ok=service_ok), tempfile.TemporaryDirectory() as directory:
@@ -341,6 +342,8 @@ class AiDnsRelaySelectionTests(unittest.TestCase):
                     patch.object(app, "DNS_MALW_HOSTS_PATH", str(path)),
                     patch.object(app, "_bundled_path", return_value=str(helper)),
                     patch.object(app, "_read_hosts_file_strict", return_value=path.read_text()),
+                    patch.object(app, "IS_LINUX", False),
+                    patch.object(app, "_bypass_service", controller),
                     patch.object(app, "_save_dns_malw_backup_if_safe", return_value=path.read_text()),
                     patch.object(app, "_resolve_ai_dns_profiles", return_value=(selected, {
                         "gemini": {"status": "ok"}, "openai": {"status": "unavailable"},
@@ -392,7 +395,7 @@ class AiDnsRelaySelectionTests(unittest.TestCase):
                 patch.object(app, "_resolve_ai_dns_profiles", return_value=("", {
                     "openai": {"status": "unavailable", "checks": [{"ok": False, "error": "tcp-timeout"}]},
                 })),
-                patch.object(app._bypass_service, "ai_dns_hosts") as publish,
+                patch.object(app, "_publish_ai_dns_hosts") as publish,
             ):
                 result = app._enable_dns_malw_link(settings)
             self.assertFalse(result["ok"])

@@ -778,6 +778,11 @@ def _write_hosts_file(
         normalized += "\n"
     is_system = os.path.normcase(str(path)) == os.path.normcase(DNS_MALW_HOSTS_PATH)
     data = normalized.encode("utf-8")
+    if IS_LINUX and is_system:
+        current = Path(path).read_bytes()
+        if current != data:
+            _linux.publish_hosts(normalized, hashlib.sha256(current).hexdigest())
+        return
     with _ai_hosts_lock():
         try:
             _atomic_hosts_write(path, data, system=is_system)
@@ -1345,7 +1350,7 @@ def _sync_ai_dns_if_enabled(
 ) -> dict:
     qs = _load_settings_if_needed(settings)
     result = {"ok": False, "skipped": False, "error": ""}
-    if not _is_dns_malw_link_enabled_by_app(qs):
+    if IS_LINUX or not _is_dns_malw_link_enabled_by_app(qs):
         result["skipped"] = True
         return result
 
@@ -1397,6 +1402,32 @@ def _get_dns_malw_link_status() -> dict:
     return result
 
 
+def _publish_ai_dns_hosts(content: str, mode: str, original: bytes | None) -> None:
+    if IS_LINUX:
+        if content.encode("utf-8") != original:
+            _linux.publish_hosts(content, hashlib.sha256(original).hexdigest())
+        return
+
+    try:
+        current = Path(DNS_MALW_HOSTS_PATH).read_bytes()
+    except FileNotFoundError:
+        current = b""
+    helper = _bundled_path("background_service", "ZapretGUI.Service.exe")
+    core_bin = os.path.join(APP_DIR, "core", "bin")
+    if not os.path.isfile(helper) or not os.path.isdir(core_bin):
+        raise RuntimeError("ai-dns-service-missing")
+    try:
+        reply = _bypass_service.ai_dns_hosts(
+            content, hashlib.sha256(current).hexdigest(), mode, helper, core_bin,
+        )
+    except Exception as error:
+        raise RuntimeError(f"ai-dns-service-failed: {error}") from error
+    if not reply.get("ok"):
+        raise RuntimeError(reply.get("error") or f"ai-dns-hosts-{mode}-failed")
+    _run_hidden(["ipconfig", "/flushdns"])
+    _run_hidden(["ipconfig", "/registerdns"])
+
+
 def _enable_dns_malw_link(settings: QSettings | None = None) -> dict:
     qs = _load_settings_if_needed(settings)
     result = {
@@ -1423,8 +1454,13 @@ def _enable_dns_malw_link(settings: QSettings | None = None) -> dict:
     result["admin"] = True
     try:
             try:
-                current_hosts = _read_hosts_file_strict(DNS_MALW_HOSTS_PATH)
+                if IS_LINUX:
+                    original = Path(DNS_MALW_HOSTS_PATH).read_bytes()
+                    current_hosts = _decode_hosts_bytes(original)
+                else:
+                    current_hosts = _read_hosts_file_strict(DNS_MALW_HOSTS_PATH)
             except FileNotFoundError:
+                original = b""
                 current_hosts = ""
             backup_hosts = _save_dns_malw_backup_if_safe(current_hosts, qs)
             candidate_hosts, group_status = _resolve_ai_dns_profiles(current_hosts)
@@ -1441,28 +1477,7 @@ def _enable_dns_malw_link(settings: QSettings | None = None) -> dict:
                 else:
                     raise RuntimeError("no-clean-snapshot")
             final_hosts = _compose_dns_malw_hosts(base_hosts, new_hosts)
-            try:
-                current_hash = hashlib.sha256(Path(DNS_MALW_HOSTS_PATH).read_bytes()).hexdigest()
-            except FileNotFoundError:
-                current_hash = hashlib.sha256(b"").hexdigest()
-            helper = _bundled_path("background_service", "ZapretGUI.Service.exe")
-            core_bin = os.path.join(APP_DIR, "core", "bin")
-            if os.path.isfile(helper) and os.path.isdir(core_bin):
-                try:
-                    reply = _bypass_service.ai_dns_hosts(
-                        final_hosts, current_hash, "apply", helper, core_bin,
-                    )
-                except Exception as error:
-                    # A stale pre-3.1 service is upgraded by ensure(); if its
-                    # installation is unavailable, do not silently use the old
-                    # GUI-elevation path.
-                    raise RuntimeError(f"ai-dns-service-failed: {error}") from error
-                if not reply.get("ok"):
-                    raise RuntimeError(reply.get("error") or "ai-dns-hosts-apply-failed")
-            else:
-                raise RuntimeError("ai-dns-service-missing")
-            _run_hidden(["ipconfig", "/flushdns"])
-            _run_hidden(["ipconfig", "/registerdns"])
+            _publish_ai_dns_hosts(final_hosts, "apply", original if IS_LINUX else None)
             try:
                 _save_dns_malw_last_good(new_hosts)
             except Exception:
@@ -1519,8 +1534,13 @@ def _disable_dns_malw_link(settings: QSettings | None = None) -> dict:
     result["admin"] = True
     try:
             try:
-                current_hosts = _read_hosts_file_strict(DNS_MALW_HOSTS_PATH)
+                if IS_LINUX:
+                    original = Path(DNS_MALW_HOSTS_PATH).read_bytes()
+                    current_hosts = _decode_hosts_bytes(original)
+                else:
+                    current_hosts = _read_hosts_file_strict(DNS_MALW_HOSTS_PATH)
             except FileNotFoundError:
+                original = b""
                 current_hosts = ""
             backup_hosts = _load_dns_malw_backup()
             if _hosts_contains_dns_malw_managed_block(current_hosts):
@@ -1536,25 +1556,7 @@ def _disable_dns_malw_link(settings: QSettings | None = None) -> dict:
                 restored_hosts = _strip_dns_malw_hosts_block(current_hosts)
                 if _hosts_contains_ai_marker(restored_hosts):
                     raise RuntimeError("no-clean-snapshot")
-            try:
-                current_hash = hashlib.sha256(Path(DNS_MALW_HOSTS_PATH).read_bytes()).hexdigest()
-            except FileNotFoundError:
-                current_hash = hashlib.sha256(b"").hexdigest()
-            helper = _bundled_path("background_service", "ZapretGUI.Service.exe")
-            core_bin = os.path.join(APP_DIR, "core", "bin")
-            if os.path.isfile(helper) and os.path.isdir(core_bin):
-                try:
-                    reply = _bypass_service.ai_dns_hosts(
-                        restored_hosts, current_hash, "restore", helper, core_bin,
-                    )
-                except Exception as error:
-                    raise RuntimeError(f"ai-dns-service-failed: {error}") from error
-                if not reply.get("ok"):
-                    raise RuntimeError(reply.get("error") or "ai-dns-hosts-restore-failed")
-            else:
-                raise RuntimeError("ai-dns-service-missing")
-            _run_hidden(["ipconfig", "/flushdns"])
-            _run_hidden(["ipconfig", "/registerdns"])
+            _publish_ai_dns_hosts(restored_hosts, "restore", original if IS_LINUX else None)
             result["ok"] = True
             result["applied"] = 1
             result["updated"] = 1

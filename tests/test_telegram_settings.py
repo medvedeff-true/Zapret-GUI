@@ -153,8 +153,9 @@ class UpdaterEnvironmentTests(unittest.TestCase):
             mock.patch.dict(os.environ, original, clear=True),
             mock.patch.object(app.subprocess, "Popen") as spawn,
         ):
+            before = dict(os.environ)
             app._launch_gui_updater_process(["powershell.exe"], r"C:\Test")
-            self.assertEqual(dict(os.environ), {key.upper(): value for key, value in original.items()})
+            self.assertEqual(dict(os.environ), before)
         env = spawn.call_args.kwargs["env"]
         self.assertEqual(env, {"APPDATA": original["APPDATA"], "PYINSTALLER_RESET_ENVIRONMENT": "1"})
 

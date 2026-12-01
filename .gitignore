@@ -65,3 +65,4 @@ Desktop.ini
 # Local reference repositories
 /.github-baseline/
 /.flowseal-latest*/
+/.instance.lock

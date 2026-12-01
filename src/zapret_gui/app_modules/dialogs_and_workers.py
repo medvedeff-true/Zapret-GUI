@@ -180,7 +180,7 @@ class SettingsDialog(StyledDialog):
         traffic_layout.addLayout(traffic_title_row)
         self.traffic_mode_title = traffic_title
 
-        self.traffic_mode_selector = TrafficModeSelector(parent=self)
+        self.traffic_mode_selector = TrafficModeSelector(parent=self, applications_available=not IS_LINUX)
         traffic_layout.addWidget(self.traffic_mode_selector)
         self.traffic_mode_selector.currentChanged.connect(self.on_traffic_mode_changed)
 
@@ -607,7 +607,10 @@ class SettingsDialog(StyledDialog):
         self.minimized_cb.setText(self.t('Start minimized'))
         self.svc_btn.setText(self.t('Service mode'))
         self.remove_btn.setText(self.t('Remove Services'))
-        self.update_btn.setText(self.t('Check Updates'))
+        self.update_btn.setText(
+            ("Обновить списки" if self.lang == "ru" else "Update lists")
+            if IS_LINUX else self.t("Check Updates")
+        )
         self.autostart_profile_label.setText(self.t('Autostart profile'))
         self.autostart_card_title.setText("Запуск программы" if self.lang == "ru" else "Startup")
         self.profile_compact_label.setText("Профиль автозапуска" if self.lang == "ru" else "Startup profile")
@@ -852,6 +855,8 @@ class SettingsDialog(StyledDialog):
         current_ver = str(result.get("current_ver") or "")
         latest_ver = str(result.get("latest_ver") or "")
         lists_result = result.get("lists_result") or {}
+        if status == "lists-synced":
+            return _format_lists_status_text(lists_result, self.lang) or str(result.get("error") or "")
         recovery_lines = []
         if result.get("bypass_stopped"):
             recovery_lines.append(
@@ -1152,11 +1157,14 @@ class AutoTestWorker(QThread):
             while time.time() < start_deadline:
                 if self._stop:
                     return False
-                if proc.poll() is None:
+                if proc.poll() is not None:
+                    self._diag_winws_start_failure(bat)
+                    return False
+                if self._is_winws_running():
                     break
                 time.sleep(0.1)
             else:
-                self._alog("ERROR: winws.exe did not start within 12s")
+                self._alog("ERROR: bypass did not start within 12s")
                 self._diag_winws_start_failure(bat)
                 return False
 
@@ -1352,7 +1360,7 @@ class ListsUpdateWorker(QThread):
                 min_retry_seconds=DNS_MALW_STARTUP_SYNC_MIN_INTERVAL_SECONDS,
             )
             result["ai_dns_error"] = str(ai_result.get("error") or "")
-            result["gui_update"] = _check_startup_gui_update_if_due(settings)
+            result["gui_update"] = {} if IS_LINUX else _check_startup_gui_update_if_due(settings)
         except Exception as e:
             result = {
                 "ok": False,
@@ -1449,11 +1457,11 @@ class BypassToggleWorker(QThread):
         settings = QSettings(self.settings_path, QSettings.Format.IniFormat)
         try:
             if self.action == "stop":
-                if _is_winws_running_silent() and _bypass_service.pipe is None:
+                if not IS_LINUX and _is_winws_running_silent() and _bypass_service.pipe is None:
                     _ensure_background_service(self.core_dir)
                 _force_stop_blockers(self.core_dir)
                 if _is_winws_running_silent():
-                    raise RuntimeError("winws process did not stop")
+                    raise RuntimeError("nfqws did not stop" if IS_LINUX else "winws process did not stop")
                 result["adaptive_hosts_error"] = _release_adaptive_profile_hosts_after_stop(
                     self.adaptive_hosts_owned,
                     settings,
@@ -1741,7 +1749,7 @@ class TelegramModeWorker(QThread):
                 return
             if not enabled:
                 result["ok"] = not result["error"]
-            if result["hosts_permission_error"] and self.action in {"enable", "disable", "restart"}:
+            if not IS_LINUX and result["hosts_permission_error"] and self.action in {"enable", "disable", "restart"}:
                 try:
                     if not self._cancelled():
                         result["hosts_helper_launched"] = _run_self_as_admin_for_telegram_hosts_action(

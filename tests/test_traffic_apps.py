@@ -19,7 +19,8 @@ from zapret_gui.traffic_apps import (
 
 
 class TrafficAppStoreTests(unittest.TestCase):
-    def test_paths_are_deduplicated_and_sources_are_merged(self) -> None:
+    @patch.object(traffic_apps.os.path, "normcase", side_effect=str.casefold)
+    def test_paths_are_deduplicated_and_sources_are_merged(self, _win_normcase) -> None:
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / "Example.exe"
             executable.write_bytes(b"MZ")
@@ -104,7 +105,8 @@ class TrafficAppStoreTests(unittest.TestCase):
             self.assertTrue(store.last_load_error)
             self.assertTrue(storage.exists())
 
-    def test_legacy_list_and_duplicate_entries_are_accepted(self) -> None:
+    @patch.object(traffic_apps.os.path, "normcase", side_effect=str.casefold)
+    def test_legacy_list_and_duplicate_entries_are_accepted(self, _win_normcase) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             executable = root / "Legacy.exe"
@@ -252,7 +254,7 @@ class DiscoveryTests(unittest.TestCase):
                 ),
             ]
             with patch.object(traffic_apps.sys, "platform", "win32"), \
-                 patch.object(traffic_apps.psutil, "win_service_iter", return_value=services):
+                 patch.object(traffic_apps.psutil, "win_service_iter", return_value=services, create=True):
                 snapshot = enumerate_services()
 
             self.assertEqual(len(snapshot), 2)
@@ -261,7 +263,7 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(snapshot[0].pid, 42)
             self.assertFalse(snapshot[1].selectable)
             with patch.object(traffic_apps.sys, "platform", "win32"), \
-                 patch.object(traffic_apps.psutil, "win_service_iter", return_value=services):
+                 patch.object(traffic_apps.psutil, "win_service_iter", return_value=services, create=True):
                 selectable = enumerate_services(include_unresolved=False)
             self.assertEqual(len(selectable), 1)
 

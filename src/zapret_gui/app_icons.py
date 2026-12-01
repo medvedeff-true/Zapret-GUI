@@ -169,10 +169,12 @@ class ApplicationIcons(QObject):
             if not fallback_image.isNull()
             else QApplication.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon)
         )
-        self.worker = _IconWorker(self)
-        self.worker.decoded.connect(self._decoded)
-        self.worker.start()
-        QApplication.instance().aboutToQuit.connect(self.shutdown)
+        self.worker = None
+        if sys.platform == "win32":
+            self.worker = _IconWorker(self)
+            self.worker.decoded.connect(self._decoded)
+            self.worker.start()
+            QApplication.instance().aboutToQuit.connect(self.shutdown)
 
     @staticmethod
     def key(path):

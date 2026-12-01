@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ntpath
 import os
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from PyQt6.QtCore import QSettings
 from PyQt6.QtTest import QTest
 
 import EzUnBlock as app
+from bypass_service import Controller, STOCK_ENGINE_FILES
 
 
 class TelegramModeLifecycleTests(unittest.TestCase):
@@ -84,6 +86,7 @@ class TelegramModeLifecycleTests(unittest.TestCase):
             settings = QSettings(str(Path(root) / "settings.ini"), QSettings.Format.IniFormat)
             current = ("127.0.0.1 localhost\n" + app._flowseal_telegram_hosts_block()).replace("\n", "\r\n")
             with (
+                mock.patch.multiple(app, IS_LINUX=False, _bypass_service=Controller()),
                 mock.patch.object(app, "_read_hosts_file_strict", return_value=current),
                 mock.patch.object(app, "_write_hosts_file") as write,
                 mock.patch.object(app, "_run_hidden") as flush,
@@ -328,6 +331,21 @@ class AiDnsBundleTests(unittest.TestCase):
 
 
 class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        # The original setup/service fixtures model the Windows installation.
+        critical = (
+            *(os.path.join("core", "bin", *name.split("/"))
+              for name in (*STOCK_ENGINE_FILES, *app.APP_ENGINE_FILES)),
+            os.path.join("background_service", "ZapretGUI.Service.exe"),
+        )
+        windows_runtime = mock.patch.multiple(
+            app, IS_LINUX=False, _bypass_service=Controller(),
+            MANAGED_RUNTIME_DIRS=("flags", "core", "background_service"),
+            MANAGED_RUNTIME_CRITICAL_FILES=critical,
+        )
+        windows_runtime.start()
+        self.addCleanup(windows_runtime.stop)
+
     def test_file_in_place_of_user_directory_is_backed_up(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -414,19 +432,18 @@ class LifecycleTests(unittest.TestCase):
                         self.assertEqual(b"@echo off\n", (target / "core" / "my config.bat").read_bytes())
 
     def test_ide_startup_does_not_rewrite_installed_autostart(self) -> None:
-        import winreg
-        from types import SimpleNamespace
         window = SimpleNamespace()
+        winreg = SimpleNamespace(CreateKeyEx=mock.Mock())
         for enabled in (True, False):
             for provision in (True, False):
                 with self.subTest(enabled=enabled, provision=provision):
                     with (
                         mock.patch.object(app.sys, "frozen", False, create=True),
-                        mock.patch.object(winreg, "CreateKeyEx") as create_key,
+                        mock.patch.dict(sys.modules, {"winreg": winreg}),
                         mock.patch.object(app, "_run_hidden") as run_hidden,
                     ):
                         app.MainWindow.set_autostart(window, enabled, provision=provision)
-                        create_key.assert_not_called()
+                        winreg.CreateKeyEx.assert_not_called()
                         run_hidden.assert_not_called()
 
     def test_ai_dns_completion_cannot_trigger_false_exit_popup(self) -> None:
@@ -457,11 +474,12 @@ class LifecycleTests(unittest.TestCase):
         self.assertFalse(app._was_started_by_autostart(["--other-option"]))
 
     def test_autostart_task_command_marks_only_the_scheduler_launch(self) -> None:
-        command = app._build_autostart_task_command(
-            executable=r"C:\Program Files\Zapret GUI\ZapretGUI.exe",
-            app_dir=r"C:\Program Files\Zapret GUI",
-            frozen=True,
-        )
+        with mock.patch.object(app, "os", SimpleNamespace(path=ntpath)):
+            command = app._build_autostart_task_command(
+                executable=r"C:\Program Files\Zapret GUI\ZapretGUI.exe",
+                app_dir=r"C:\Program Files\Zapret GUI",
+                frozen=True,
+            )
         self.assertIn("--autostart", command)
         self.assertIn("--app-dir=", command)
         self.assertIn('"C:\\Program Files\\Zapret GUI\\ZapretGUI.exe"', command)
@@ -487,7 +505,7 @@ class LifecycleTests(unittest.TestCase):
                     path.write_bytes(("new-" if base == source else "old-").encode() + relative.encode())
                 (base / "flags").mkdir(parents=True, exist_ok=True)
                 (base / "core" / "fast").mkdir(parents=True, exist_ok=True)
-            (source / "core" / "fast" / "uninstall.bat").write_text("new uninstall", encoding="utf-8")
+            (source / "core" / "fast" / "Uninstall.bat").write_text("new uninstall", encoding="utf-8")
             (target / "uninstall.bat").write_text("old uninstall", encoding="utf-8")
             (target / "core" / "my custom strategy.bat").write_text(
                 ":: custom user strategy\n",
@@ -537,7 +555,7 @@ class LifecycleTests(unittest.TestCase):
                     path.write_bytes(("new-" if base == source else "old-").encode() + relative.encode())
                 (base / "flags").mkdir(parents=True, exist_ok=True)
                 (base / "core" / "fast").mkdir(parents=True, exist_ok=True)
-            (source / "core" / "fast" / "uninstall.bat").write_text("new uninstall", encoding="utf-8")
+            (source / "core" / "fast" / "Uninstall.bat").write_text("new uninstall", encoding="utf-8")
             (target / "uninstall.bat").write_text("old uninstall", encoding="utf-8")
             (target / "settings.ini").write_text("keep", encoding="utf-8")
             user_dir = target / "user"
@@ -570,7 +588,7 @@ class LifecycleTests(unittest.TestCase):
                     path.write_bytes(("new-" if base == source else "old-").encode() + relative.encode())
                 (base / "flags").mkdir(parents=True, exist_ok=True)
                 (base / "core" / "fast").mkdir(parents=True, exist_ok=True)
-            (source / "core" / "fast" / "uninstall.bat").write_text("new uninstall", encoding="utf-8")
+            (source / "core" / "fast" / "Uninstall.bat").write_text("new uninstall", encoding="utf-8")
             (target / "uninstall.bat").write_text("old uninstall", encoding="utf-8")
 
             with (
@@ -597,7 +615,7 @@ class LifecycleTests(unittest.TestCase):
                 path.write_bytes(b"new-" + relative.encode())
             (source / "flags").mkdir(parents=True, exist_ok=True)
             (source / "core" / "fast").mkdir(parents=True, exist_ok=True)
-            (source / "core" / "fast" / "uninstall.bat").write_text("uninstall", encoding="utf-8")
+            (source / "core" / "fast" / "Uninstall.bat").write_text("uninstall", encoding="utf-8")
             (target / "core").mkdir(parents=True, exist_ok=True)
             (target / "core" / "bin").write_text("broken directory placeholder", encoding="utf-8")
             user_dir.mkdir(parents=True)
@@ -928,7 +946,7 @@ class LifecycleTests(unittest.TestCase):
 
         with (
             mock.patch.object(app.sys, "platform", "win32"),
-            mock.patch.object(app.ctypes, "WinDLL", side_effect=fake_windll),
+            mock.patch.object(app.ctypes, "WinDLL", side_effect=fake_windll, create=True),
         ):
             self.assertTrue(app._notify_existing_instance_to_activate(retries=1))
 
@@ -1120,7 +1138,7 @@ class LifecycleTests(unittest.TestCase):
             app._force_stop_blockers(r"C:\core", timeout=5)
 
         self.assertEqual(2, stop.call_count)
-        ensure.assert_called_once_with(r"C:\core")
+        ensure.assert_called_once_with(os.path.abspath(r"C:\core"))
 
     def test_expected_update_stop_does_not_show_a_bypass_crash_popup(self) -> None:
         class FakeProcess:

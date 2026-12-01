@@ -186,6 +186,16 @@ def _restore_custom_strategy_files(
 
 
 def wipe_app_dir_if_new_version():
+    if IS_LINUX:
+        previous_version = _read_text(VERSION_FILE).strip()
+        try:
+            _validate_runtime_tree(APP_DIR)
+        except RuntimeMigrationError:
+            previous_version = ""
+        if previous_version != APP_VERSION:
+            _migrate_bundled_runtime(_bundled_root_dir(), previous_version)
+        return
+
     if not hasattr(sys, "_MEIPASS"):
         return
 
@@ -741,6 +751,14 @@ def _check_all_updates_async(
             pass
 
     qs = _load_settings_if_needed(settings)
+    if IS_LINUX:
+        result = _sync_flowseal_lists(qs, skip_recent=False)
+        return {
+            "ok": bool(result.get("ok")),
+            "status": "lists-synced",
+            "error": result.get("error") or result.get("flowseal_error") or "",
+            "lists_result": result,
+        }
     _phase("gui-version")
     gui_result = _check_gui_update_available(qs, respect_skipped=False, timeout=20)
     if gui_result.get("ok") and gui_result.get("status") == "update-available":
@@ -1191,7 +1209,7 @@ def _prepare_gui_update_shutdown(parent, result: dict) -> None:
 
 def _prepare_post_update_runtime() -> None:
     """Finish runtime/service validation before showing the post-update GUI."""
-    if not _was_started_after_update():
+    if IS_LINUX or not _was_started_after_update():
         return
     _ensure_background_service(os.path.join(APP_DIR, "core"))
 
@@ -1228,14 +1246,18 @@ def _replace_core_from_archive(archive: zipfile.ZipFile, core_target: str) -> in
         if _is_core_strategy_bat_name(rel):
             replacement_strategy_names.add(os.path.basename(rel).lower())
 
-    bin_dir = os.path.join(core_target, "bin")
-    for driver in driver_names:
-        path = os.path.join(bin_dir, driver)
+    bin_dir = Path(core_target) / "bin"
+    try:
+        driver_candidates = list(bin_dir.iterdir())
+    except OSError:
+        driver_candidates = []
+    for path in driver_candidates:
+        if path.name.casefold() not in driver_names:
+            continue
         try:
-            with open(path, "rb") as f:
-                driver_backups[driver] = f.read()
-        except Exception:
-            pass
+            driver_backups[path.name] = path.read_bytes()
+        except OSError:
+            continue
 
     parent_dir = os.path.dirname(os.path.abspath(core_target))
     os.makedirs(parent_dir, exist_ok=True)
@@ -1276,7 +1298,7 @@ def _replace_core_from_archive(archive: zipfile.ZipFile, core_target: str) -> in
 
         stage_bin_dir = os.path.join(stage_target, "bin")
         for driver, data in driver_backups.items():
-            if driver in extracted_drivers:
+            if driver.casefold() in extracted_drivers:
                 continue
             path = os.path.join(stage_bin_dir, driver)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1604,6 +1626,8 @@ def _patch_profiles_if_core_outdated(core_dir: str, settings: QSettings) -> None
         pass
 
 def create_delete_bat():
+    if IS_LINUX:
+        return
     delete_bat_path = os.path.join(APP_DIR, "Delete.bat")
 
     content = r'''@echo off
