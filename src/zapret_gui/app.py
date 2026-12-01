@@ -18,8 +18,9 @@ from pathlib import Path
 from PyQt6.QtCore import (
     Qt, QObject, QSettings, QSize, QTimer, QThread, pyqtSignal,
     QElapsedTimer, QEvent, QEasingCurve, QPropertyAnimation, pyqtProperty,
-    QParallelAnimationGroup, QPoint, QPointF, QRectF, QUrl, QVariantAnimation
+    QParallelAnimationGroup, QPoint, QPointF, QRectF, QUrl, QVariantAnimation, QLockFile
 )
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtGui import (
     QIcon, QPixmap, QImage, QAction, QPalette, QPainter, QColor, QPen, QBrush,
     QLinearGradient, QDesktopServices, QGuiApplication, QPainterPath, QRegion, QCursor, QFont, QFontMetrics
@@ -82,6 +83,11 @@ from zapret_gui.ai_dns import RelaySelection as _AiDnsRelaySelection
 from zapret_gui import ai_dns_sources as _ai_dns_sources
 from zapret_gui.hosts_transaction import atomic_write as _atomic_hosts_write, hosts_lock as _ai_hosts_lock
 from bypass_service import APP_ENGINE_FILES, MAX_APP_SCOPE_BYTES, controller as _bypass_service
+from zapret_gui import linux_runtime as _linux
+
+IS_LINUX = sys.platform == "linux"
+if IS_LINUX:
+    _bypass_service = _linux.LinuxBypass()
 from zapret_gui.large_lists import (
     append_unique_value as _append_large_list_value,
     base_list_path as _large_list_base_path,

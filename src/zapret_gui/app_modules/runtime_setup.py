@@ -2,6 +2,8 @@
 
 def _app_dir_from_cli_or_default() -> str:
     default_dir = os.path.join(os.path.expanduser('~'), 'ZapretGUI')
+    if IS_LINUX:
+        default_dir = str(_linux.xdg_directory("XDG_DATA_HOME", ".local/share") / "ZapretGUI")
     prefix = "--app-dir="
     try:
         for arg in sys.argv[1:]:
@@ -16,6 +18,11 @@ def _app_dir_from_cli_or_default() -> str:
 
 def _run_hidden(args, cwd=None, timeout=None):
     try:
+        if IS_LINUX:
+            return subprocess.run(
+                args, cwd=cwd, timeout=timeout, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", env=_linux.external_environment(),
+            )
         si = subprocess.STARTUPINFO()
         si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         si.wShowWindow = 0  # SW_HIDE
@@ -36,6 +43,10 @@ def _run_hidden(args, cwd=None, timeout=None):
         return None
 
 
+def _telegram_process_names() -> set[str]:
+    return {"telegram", "telegram-desktop", "telegram-deskto"} if IS_LINUX else {"telegram.exe"}
+
+
 def _telegram_desktop_process_is_running() -> bool:
     try:
         import psutil
@@ -44,11 +55,13 @@ def _telegram_desktop_process_is_running() -> bool:
                 name = os.path.basename(str(proc.info.get("name") or proc.info.get("exe") or "")).casefold()
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 continue
-            if name == "telegram.exe":
+            if name in _telegram_process_names():
                 return True
     except Exception:
         pass
 
+    if IS_LINUX:
+        return False
     try:
         completed = _run_hidden(["tasklist", "/FI", "IMAGENAME eq Telegram.exe", "/NH"], timeout=4)
         output = ((completed.stdout if completed is not None else "") or "").casefold()
@@ -71,7 +84,7 @@ def _telegram_desktop_has_local_proxy_connection(port: int) -> bool:
         for proc in psutil.process_iter(["name", "exe"]):
             try:
                 name = os.path.basename(str(proc.info.get("name") or proc.info.get("exe") or "")).casefold()
-                if name != "telegram.exe":
+                if name not in _telegram_process_names():
                     continue
                 conns = proc.net_connections(kind="inet")
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
@@ -115,6 +128,8 @@ def _telegram_executable_from_command(command: str) -> str:
 
 
 def _find_telegram_desktop_executable() -> str:
+    if IS_LINUX:
+        return shutil.which("telegram-desktop") or shutil.which("telegram") or ""
     if sys.platform.startswith("win"):
         try:
             import winreg
@@ -171,6 +186,7 @@ def _launch_telegram_desktop_app() -> bool:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            env=_linux.external_environment() if IS_LINUX else None,
             close_fds=True,
         )
         return True
@@ -195,12 +211,16 @@ def extract_files_from_meipass():
     # Version migration installs these directories transactionally.  This
     # copy-if-missing path remains only for an initial/incomplete same-version
     # extraction and must never be used to mix two bundled runtimes.
-    for folder in ("flags", "core", "background_service"):
+    for folder in MANAGED_RUNTIME_DIRS:
         _safe_copy_tree(
             os.path.join(base_src, folder),
             os.path.join(APP_DIR, folder),
             overwrite=False
         )
+
+    if IS_LINUX:
+        _validate_runtime_tree(APP_DIR)
+        return
 
     try:
         _refresh_bundled_app_engine(base_src)
@@ -209,7 +229,7 @@ def extract_files_from_meipass():
         _startup_log.warning("Could not update the application engine: %s", error)
 
     try:
-        src_uninstall = os.path.join(base_src, "core", "fast", "uninstall.bat")
+        src_uninstall = os.path.join(base_src, "core", "fast", "Uninstall.bat")
         if os.path.exists(src_uninstall) and (not os.path.exists(REMOVE_BAT)):
             _safe_copy_file(src_uninstall, REMOVE_BAT, overwrite=False)
     except Exception:
@@ -236,7 +256,7 @@ def extract_files_from_meipass():
             )
 
 def unblock_core_tree(core_dir: str) -> None:
-    if not os.path.isdir(core_dir):
+    if IS_LINUX or not os.path.isdir(core_dir):
         return
     try:
         _run_hidden(
@@ -298,6 +318,12 @@ MANAGED_RUNTIME_CRITICAL_FILES = (
     *(os.path.join("core", "bin", *name.split("/")) for name in APP_ENGINE_FILES),
     os.path.join("background_service", "ZapretGUI.Service.exe"),
 )
+
+if IS_LINUX:
+    MANAGED_RUNTIME_DIRS = ("flags", "core")
+    MANAGED_RUNTIME_CRITICAL_FILES = (
+        "core/linux/nfqws", "core/linux/run.sh", "core/linux/common.sh", "core/general.bat",
+    )
 
 
 class RuntimeMigrationError(RuntimeError):
@@ -556,7 +582,7 @@ def _migrate_bundled_runtime(base_src: str, previous_version: str) -> None:
                 stream.read(1)
     except OSError:
         runtime_accessible = False
-    if not runtime_accessible:
+    if not runtime_accessible and not IS_LINUX:
         try:
             helper = _bundled_path("background_service", "ZapretGUI.Service.exe")
             result = _bypass_service.repair_runtime_access(
@@ -573,8 +599,8 @@ def _migrate_bundled_runtime(base_src: str, previous_version: str) -> None:
             # Preserve the original migration error if ACL repair is
             # unavailable; this is still safe and avoids partial replacement.
             pass
-    source_uninstall = os.path.join(source_root, "core", "fast", "uninstall.bat")
-    if not os.path.isfile(source_uninstall):
+    source_uninstall = os.path.join(source_root, "core", "fast", "Uninstall.bat")
+    if not IS_LINUX and not os.path.isfile(source_uninstall):
         raise RuntimeMigrationError(f"Bundled uninstall script is missing: {source_uninstall}")
 
     _migrate_legacy_user_files()
@@ -584,6 +610,24 @@ def _migrate_bundled_runtime(base_src: str, previous_version: str) -> None:
         current_strategy_files,
         f"gui-{previous_version or 'unknown'}-to-{APP_VERSION}",
     )
+
+    if IS_LINUX:
+        # Keep older custom shell variants available even though new profiles
+        # are read as BAT data and never executed by a shell.
+        relative = Path("core/linux/profiles")
+        previous = Path(APP_DIR) / relative
+        bundled = Path(source_root) / relative
+        custom = [
+            path for path in previous.glob("*.sh")
+            if path.is_file() and not path.is_symlink()
+            and (not (bundled / path.name).is_file()
+                 or _sha256_file_strict(path) != _sha256_file_strict(bundled / path.name))
+        ]
+        if custom:
+            backup = Path(_safe_strategy_backup_folder(f"linux-{previous_version or 'unknown'}")) / "linux"
+            backup.mkdir(parents=True, exist_ok=True)
+            for path in custom:
+                shutil.copy2(path, backup / path.name)
 
     stage_root = tempfile.mkdtemp(prefix=".runtime-update-temp-", dir=APP_DIR)
     backup_root = tempfile.mkdtemp(prefix=".runtime-update-backup-", dir=APP_DIR)
@@ -598,10 +642,13 @@ def _migrate_bundled_runtime(base_src: str, previous_version: str) -> None:
             current_strategy_files,
             replacement_names,
         )
-        shutil.copy2(source_uninstall, os.path.join(stage_root, "uninstall.bat"))
+        if not IS_LINUX:
+            shutil.copy2(source_uninstall, os.path.join(stage_root, "uninstall.bat"))
         _validate_runtime_tree(stage_root, source_root)
 
-        replace_names = [*MANAGED_RUNTIME_DIRS, "uninstall.bat"]
+        replace_names = list(MANAGED_RUNTIME_DIRS)
+        if not IS_LINUX:
+            replace_names.append("uninstall.bat")
         flags_destination = os.path.join(APP_DIR, "flags")
         try:
             # A missing flags directory is normal on a fresh installation:
@@ -644,7 +691,7 @@ def _migrate_bundled_runtime(base_src: str, previous_version: str) -> None:
             except Exception:
                 pass
         _validate_runtime_tree(APP_DIR, source_root)
-        if _sha256_file_strict(os.path.join(APP_DIR, "uninstall.bat")) != _sha256_file_strict(source_uninstall):
+        if not IS_LINUX and _sha256_file_strict(os.path.join(APP_DIR, "uninstall.bat")) != _sha256_file_strict(source_uninstall):
             raise RuntimeMigrationError("Uninstall script verification failed")
         _write_runtime_version_strict(APP_VERSION)
         committed = True

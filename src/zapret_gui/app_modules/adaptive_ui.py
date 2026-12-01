@@ -842,7 +842,10 @@ class AutoProgressDialog(StyledDialog):
         self.legacy_mode_btn.clicked.connect(self.legacy_requested.emit)
         self.new_mode_btn.clicked.connect(self._activate_new_mode)
         cards.addWidget(self.legacy_mode_btn, 1)
-        cards.addWidget(self.new_mode_btn, 1)
+        if IS_LINUX:
+            self.new_mode_btn.hide()
+        else:
+            cards.addWidget(self.new_mode_btn, 1)
         layout.addLayout(cards, 1)
 
         self.selection_status = QLabel("")

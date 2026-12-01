@@ -360,7 +360,7 @@ class AdaptiveMainWindowMethodTests(unittest.TestCase):
                     self.assertIn("manual", window.user_presets)
                     self.assertEqual(window.cb.currentText(), "manual")
                 finally:
-                    window.close()
+                    window.hide()
                     window.deleteLater()
 
     def test_adaptive_telegram_hosts_are_owned_and_released(self) -> None:
@@ -437,7 +437,7 @@ class AdaptiveMainWindowMethodTests(unittest.TestCase):
                 finally:
                     if window._auto_progress is not None:
                         window._auto_progress.close()
-                    window.close()
+                    window.hide()
                     window.deleteLater()
 
 

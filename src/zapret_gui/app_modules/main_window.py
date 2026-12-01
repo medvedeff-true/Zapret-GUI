@@ -360,7 +360,8 @@ class MainWindow(QWidget):
 
         # Repair a moved portable EXE's path, but never request UAC merely for
         # opening the GUI. Service provisioning belongs to explicit settings.
-        self.set_autostart(self.autostart)
+        if self.autostart or not IS_LINUX:
+            self.set_autostart(self.autostart)
         self.init_tray_icon()
         self._bypass_status_timer = QTimer(self)
         self._bypass_status_timer.timeout.connect(self._refresh_bypass_process_state)
@@ -394,7 +395,7 @@ class MainWindow(QWidget):
     def _tray_icon_path(self, running: bool) -> str:
         on_p = os.path.join(APP_DIR, "flags", "tray-on.ico")
         off_p = os.path.join(APP_DIR, "flags", "tray-off.ico")
-        fallback = os.path.join(APP_DIR, "flags", "z.ico")
+        fallback = os.path.join(APP_DIR, "flags", "Z.ico")
 
         if running and os.path.exists(on_p):
             return on_p
@@ -755,6 +756,7 @@ class MainWindow(QWidget):
             action = QAction(label, self)
             action.setCheckable(True)
             action.setData(mode)
+            action.setEnabled(not IS_LINUX or mode != TRAFFIC_MODE_APPLICATIONS)
             action.triggered.connect(
                 lambda _checked=False, selected_mode=mode:
                 self.set_traffic_mode_from_tray(selected_mode)
@@ -929,6 +931,8 @@ class MainWindow(QWidget):
 
     def set_traffic_mode_from_tray(self, mode: str) -> None:
         mode = _normalize_traffic_mode(mode)
+        if IS_LINUX and mode == TRAFFIC_MODE_APPLICATIONS:
+            return
         if _get_traffic_processing_mode(self.settings) == mode:
             self.update_tray_status()
             return
@@ -1436,6 +1440,8 @@ class MainWindow(QWidget):
         return False
 
     def _start_adaptive_auto_test(self) -> None:
+        if IS_LINUX:
+            return
         dlg = getattr(self, "_auto_progress", None)
         if dlg is None or not self._can_run_profile_scan(dlg):
             return
@@ -2090,6 +2096,8 @@ class MainWindow(QWidget):
                 pass
 
         if _bypass_service.close(timeout=1.0) is False:
+            if IS_LINUX:
+                QTimer.singleShot(100, self._finish_shutdown_when_idle)
             # Don't run Qt/Python destructors against a thread still in IPC.
             # The shutdown watchdog now owns final process termination.
             return
@@ -2972,7 +2980,7 @@ class MainWindow(QWidget):
         self.telegram_help_btn.setFixedSize(24, 24)
         self.telegram_help_btn.clicked.connect(self.open_telegram_mode_settings)
 
-        self.traffic_quick_switch = TrafficModeSelector(parent=self, vertical=True)
+        self.traffic_quick_switch = TrafficModeSelector(parent=self, vertical=True, applications_available=not IS_LINUX)
         self.traffic_quick_switch.setCurrentIndex(
             _traffic_mode_index(_get_traffic_processing_mode(self.settings)), animated=False, emit=False)
         self.traffic_quick_switch.currentChanged.connect(
@@ -3076,10 +3084,16 @@ class MainWindow(QWidget):
             ' & '
             '<span style="color:#2ecc71;">Flowseal</span>'
         )
+        self.powered_lbl_lin = QLabel(
+            'Linux worked by <span style="color:#2ecc71;">cloudyysouljah</span>'
+        )
 
         self.powered_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.powered_lbl.setObjectName("poweredLabel")
+        self.powered_lbl_lin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.powered_lbl_lin.setObjectName("poweredLabel")
         layout.addWidget(self.powered_lbl)
+        layout.addWidget(self.powered_lbl_lin)
 
         self.blink_on = False
         self.blink_timer = QTimer(self)
@@ -4384,7 +4398,7 @@ class MainWindow(QWidget):
         self._set_main_toggle_checked_visual(False, animated=True)
         self.status_lbl.setText("Обход завершился" if self.lang == "ru" else "Bypass exited")
         self.update_tray_status()
-        error = state.get("error") or state.get("log") or "winws exited"
+        error = state.get("error") or state.get("log") or ("nfqws exited" if IS_LINUX else "winws exited")
         _show_centered_message(self, QMessageBox.Icon.Warning,
                                "Ошибка обхода" if self.lang == "ru" else "Bypass error", str(error))
 
@@ -4667,6 +4681,10 @@ class MainWindow(QWidget):
 
     def set_autostart(self, enable: bool, provision: bool = False):
         try:
+            if IS_LINUX:
+                if getattr(sys, "frozen", False):
+                    _linux.desktop_autostart(enable, APP_DIR)
+                return
             # Running from source/IDE must never overwrite the user's installed
             # EXE autostart entry. This was the reason a reboot launched
             # EzUnBlock.py from the workspace with the installed app-dir.
@@ -4746,6 +4764,7 @@ class MainWindow(QWidget):
 
         manual_close = bool(
             getattr(self, "_manual_close_requested", False)
+            or IS_LINUX
             or self.isActiveWindow()
         )
         system_shutdown = bool(getattr(self, "_system_shutdown_requested", False))

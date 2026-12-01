@@ -260,9 +260,12 @@ def _migrate_legacy_user_files() -> None:
                         try:
                             shutil.copyfileobj(stream, pending)
                             pending.close()
-                            # On Windows rename fails rather than replacing a
-                            # canonical user file created in the meantime.
-                            temporary.rename(target)
+                            # Publish only if a canonical list was not created
+                            # by another worker while copying the old layout.
+                            if IS_LINUX:
+                                os.link(temporary, target)
+                            else:
+                                temporary.rename(target)
                         except FileExistsError:
                             pass
                         finally:
@@ -441,8 +444,13 @@ def _apply_flowseal_telegram_hosts(
 ) -> bool:
     try:
         try:
-            current_hosts = _read_hosts_file_strict(DNS_MALW_HOSTS_PATH)
+            if IS_LINUX:
+                original = Path(DNS_MALW_HOSTS_PATH).read_bytes()
+                current_hosts = _decode_hosts_bytes(original)
+            else:
+                current_hosts = _read_hosts_file_strict(DNS_MALW_HOSTS_PATH)
         except FileNotFoundError:
+            original = b""
             current_hosts = ""
 
         current_hosts = current_hosts.replace("\r\n", "\n").replace("\r", "\n")
@@ -457,7 +465,9 @@ def _apply_flowseal_telegram_hosts(
         if cancelled is not None and cancelled():
             return False
         if needs_write:
-            if _bypass_service.pipe is not None:
+            if IS_LINUX:
+                _linux.publish_hosts(updated, hashlib.sha256(original).hexdigest())
+            elif _bypass_service.pipe is not None:
                 _bypass_service.telegram_hosts(bool(enabled), cancelled=cancelled)
             elif interactive:
                 # Fail fast as a standard user and let the existing UAC
@@ -465,7 +475,8 @@ def _apply_flowseal_telegram_hosts(
                 _write_hosts_file(updated, DNS_MALW_HOSTS_PATH, allow_powershell=False)
             else:
                 _write_hosts_file(updated, DNS_MALW_HOSTS_PATH)
-            _run_hidden(["ipconfig", "/flushdns"], timeout=3)
+            if not IS_LINUX:
+                _run_hidden(["ipconfig", "/flushdns"], timeout=3)
         _set_telegram_hosts_enabled_by_app(bool(enabled), settings)
         _set_telegram_hosts_action_status(True, "", settings)
         return True

@@ -17,6 +17,12 @@ def initialize():
         return
     try:
         root = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "ZapretGUI" / "logs"
+        if sys.platform == "linux":
+            from zapret_gui.linux_runtime import xdg_directory
+
+            override = next((arg.split("=", 1)[1] for arg in sys.argv[1:] if arg.startswith("--app-dir=")), "")
+            root = (Path(override).expanduser() if override else
+                    xdg_directory("XDG_STATE_HOME", ".local/state") / "ZapretGUI") / "logs"
         root.mkdir(parents=True, exist_ok=True)
         path = root / "startup.log"
         handler = RotatingFileHandler(path, maxBytes=512 * 1024, backupCount=2, encoding="utf-8")

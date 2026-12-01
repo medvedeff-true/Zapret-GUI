@@ -711,6 +711,8 @@ def _expand_profile_placeholders(
     bin_dir = os.path.join(core_dir, "bin") + os.sep
     lists_dir = os.path.join(core_dir, "lists") + os.sep
     game_filter_any = "1024-65535" if (game_filter_tcp != "12" or game_filter_udp != "12") else "12"
+    if IS_LINUX:
+        text = text.replace("%BIN%\\", "%BIN%").replace("%LISTS%\\", "%LISTS%")
     return (
         text.replace("%BIN%", bin_dir)
         .replace("%LISTS%", lists_dir)
@@ -812,6 +814,8 @@ def _empty_traffic_selection(settings) -> str:
 
 def _application_launch_input(settings, core_dir: str) -> bytes:
     settings = _load_settings_if_needed(settings)
+    if IS_LINUX:
+        raise RuntimeError("Per-application traffic requires the Windows WinDivert backend.")
     messages = translations.get(settings.value("lang", "ru"), translations["en"])
     paths = effective_application_paths(settings)
     if not paths:
@@ -898,7 +902,7 @@ def _ensure_background_service(core_dir: str) -> None:
     if APP_SHUTTING_DOWN.is_set():
         raise RuntimeError("Application is shutting down")
     helper = _bundled_path("background_service", "ZapretGUI.Service.exe")
-    if not os.path.isfile(helper):
+    if not IS_LINUX and not os.path.isfile(helper):
         raise RuntimeError("Не найден компонент фонового запуска. Переустановите Zapret GUI.")
     _bypass_service.ensure(helper, os.path.join(core_dir, "bin"))
 
@@ -919,6 +923,8 @@ def _launch_profile_process_core(
             _bundled_path("background_service", "ZapretGUI.Service.exe"),
         )
 
+    if IS_LINUX and mode == TRAFFIC_MODE_APPLICATIONS:
+        raise RuntimeError("Per-application traffic requires the Windows WinDivert backend.")
     if mode != TRAFFIC_MODE_APPLICATIONS:
         return start(_build_game_mode_winws_command(script, core_dir, settings, traffic_mode=mode))
 
@@ -983,6 +989,9 @@ def _force_stop_blockers(core_dir: str | None = None, timeout: float = 12.0):
     of leaving a console/process that the non-elevated GUI cannot control.
     """
     core_dir = os.path.abspath(core_dir or os.path.join(APP_DIR, "core"))
+    if IS_LINUX:
+        _bypass_service.stop(timeout=timeout)
+        return
     deadline = time.monotonic() + max(3.0, float(timeout))
     first_error = None
 
@@ -1108,6 +1117,8 @@ def _check_flowseal_update_with_winws_recovery(
 
 
 def _is_winws_running_silent() -> bool:
+    if IS_LINUX:
+        return _bypass_service.running()
     import psutil
     for process in psutil.process_iter(["name"]):
         try:

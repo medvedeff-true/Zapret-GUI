@@ -22,8 +22,9 @@ from bypass_service import APP_ENGINE_FILES
 
 SCRIPT_NAME = "src/zapret_gui/app.py"
 BASE_NAME = "ZapretGUI"
-EXE_NAME = f"{BASE_NAME}.exe"
-RELEASE_ZIP_TEMPLATE = f"{BASE_NAME}-{{version}}.zip"
+IS_LINUX = sys.platform == "linux"
+EXE_NAME = BASE_NAME if IS_LINUX else f"{BASE_NAME}.exe"
+RELEASE_ZIP_TEMPLATE = f"{BASE_NAME}-{{version}}" + ("-linux-x86_64.zip" if IS_LINUX else ".zip")
 
 SCRIPT_PATH = ROOT / SCRIPT_NAME
 TELEGRAM_PROXY_PATH = SRC_DIR / "zapret_gui" / "telegram_proxy.py"
@@ -65,8 +66,8 @@ SERVICE_DIR = RESOURCES_DIR / "background_service"
 SERVICE_SOURCE_DIR = TOOLS_DIR / "background_service"
 MEDVEDEFF_WINWS_PATH = CORE_DIR / "bin" / "medvedeff-winws" / "medvedeff-winws.exe"
 SERVICE_EXE_PATH = SERVICE_DIR / "ZapretGUI.Service.exe"
-BUILD_DIR = ROOT / "build"
-DIST_DIR = ROOT / "dist"
+BUILD_DIR = ROOT / ("build_linux" if IS_LINUX else "build")
+DIST_DIR = ROOT / ("dist_linux" if IS_LINUX else "dist")
 AI_DNS_MAIN_SOURCES = (
     ("github-api", "https://api.github.com/repos/ImMALWARE/dns.malw.link/contents/hosts?ref=master", "github-api"),
     ("raw", "https://raw.githubusercontent.com/ImMALWARE/dns.malw.link/master/hosts", "text"),
@@ -405,6 +406,8 @@ def validate_resources() -> None:
         (ADAPTIVE_STRATEGY_DIR, "adaptive strategy package"),
         (ADAPTIVE_STRATEGY_DIR / "__init__.py", "adaptive strategy package init"),
         (APP_MODULES_DIR, "application source modules"),
+        *((CORE_DIR / "linux" / name, f"Linux runtime: {name}")
+          for name in ("nfqws", "run.sh", "common.sh") if IS_LINUX),
         (APP_MODULES_DIR / "__init__.py", "application source modules init"),
         *[(APP_MODULES_DIR / name, f"application source module: {name}") for name in APP_MODULE_FILES],
         *[(path, f"traffic processing module: {path.name}") for path in APP_SOURCE_FILES],
@@ -469,7 +472,8 @@ def validate_resources() -> None:
     except Exception as e:
         raise RuntimeError(f"Adaptive strategy package cannot be imported: {e}") from e
 
-    validate_adaptive_runtime()
+    if not IS_LINUX:
+        validate_adaptive_runtime()
 
     if not ai_dns_hosts_looks_useful(AI_DNS_SEED_PATH.read_text(encoding="utf-8")):
         raise RuntimeError("Invalid offline Ai DNS relay seed")
@@ -514,11 +518,20 @@ def write_release_checksums(paths: list[Path]) -> Path:
 
 def run_preflight() -> None:
     validate_resources()
-    validate_versions()
+    if not IS_LINUX:
+        validate_versions()
     print(f"Preflight OK: {BASE_NAME} {read_app_version()}", flush=True)
 
 
-build_background_service()
+if IS_LINUX:
+    import platform
+
+    if platform.machine() != "x86_64":
+        raise SystemExit("The bundled Linux nfqws executable requires x86-64.")
+elif sys.platform == "win32":
+    build_background_service()
+else:
+    raise SystemExit("Builds are supported on Windows and Linux.")
 run_preflight()
 
 if any(arg.lower() in {"--preflight", "--check", "--no-build"} for arg in sys.argv[1:]):
@@ -601,7 +614,6 @@ cmd = [
     "--noconsole",
     "--clean",
     "--noconfirm",
-    f"--icon={ICON_PATH}",
     f"--name={BASE_NAME}",
     f"--distpath={DIST_DIR}",
     f"--workpath={BUILD_DIR}",
@@ -609,11 +621,14 @@ cmd = [
     f"--paths={SRC_DIR}",
     add_data(FLAGS_DIR, "flags"),
     add_data(CORE_DIR, "core"),
-    add_data(ADAPTIVE_RUNTIME_DIR, "adaptive-runtime"),
     add_data(APP_MODULES_DIR, "app_modules"),
-    add_data(SERVICE_DIR / "ZapretGUI.Service.exe", "background_service"),
     add_data(TG_WS_PROXY_VENDOR_DIR / "LICENSE", "licenses/tg-ws-proxy"),
-    "--version-file", str(VERSION_FILE),
+    *([] if IS_LINUX else [
+        add_data(ADAPTIVE_RUNTIME_DIR, "adaptive-runtime"),
+        add_data(SERVICE_EXE_PATH, "background_service"),
+        f"--icon={ICON_PATH}",
+        "--version-file", str(VERSION_FILE),
+    ]),
     "--collect-data=certifi",
     "--collect-submodules=tg_ws_proxy_vendor",
     "--collect-submodules=adaptive_strategy",
@@ -649,21 +664,16 @@ print("Build completed!", flush=True)
 src_exe = DIST_DIR / EXE_NAME
 assert src_exe.exists(), f"Build result not found: {src_exe}"
 
-# Publish the embedded components as separate optional release assets as well,
-# so users can verify them independently of the bundled executable.
-medvedeff_release = DIST_DIR / "medvedeff-winws.exe"
-service_release = DIST_DIR / "ZapretGUI.Service.exe"
-shutil.copy2(MEDVEDEFF_WINWS_PATH, medvedeff_release)
-shutil.copy2(SERVICE_EXE_PATH, service_release)
+release_zip = write_release_zip(src_exe, read_app_version())
+release_assets = [src_exe, release_zip]
+if not IS_LINUX:
+    for bundled in (MEDVEDEFF_WINWS_PATH, SERVICE_EXE_PATH):
+        release_path = DIST_DIR / bundled.name
+        shutil.copy2(bundled, release_path)
+        release_assets.append(release_path)
+        print(f"Bundled component: {release_path}", flush=True)
+write_release_checksums(release_assets)
 
-app_version = read_app_version()
-release_zip = write_release_zip(src_exe, app_version)
-write_release_checksums(
-    [src_exe, release_zip, medvedeff_release, service_release]
-)
-
-print(f"\nReady exe: {src_exe}", flush=True)
+print(f"\nReady executable: {src_exe}", flush=True)
 print(f"Ready release zip: {release_zip}", flush=True)
-print(f"Bundled component: {medvedeff_release}", flush=True)
-print(f"Bundled service: {service_release}", flush=True)
 print(f"Release zip SHA256: {file_sha256(release_zip)}", flush=True)

@@ -51,6 +51,13 @@ class TrafficProcessingHelpersTests(unittest.TestCase):
 
 
 class SettingsTrafficProcessingTests(unittest.TestCase):
+    def setUp(self):
+        # These cases exercise the WinDivert application picker and backend.
+        from bypass_service import controller
+        platform = patch.multiple(app, IS_LINUX=False, _bypass_service=controller)
+        platform.start()
+        self.addCleanup(platform.stop)
+
     def test_tray_stays_open_while_switching_modes_and_editing_list_options(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.Format.IniFormat)

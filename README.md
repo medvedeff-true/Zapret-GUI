@@ -1,3 +1,33 @@
+# Zapret GUI для Windows и Linux
+
+Windows x64 использует WinDivert и фоновую службу. Linux x86-64 использует
+`nfqws` и `nftables`. На Linux нужны `pkexec` с агентом Polkit, `iproute2`,
+`util-linux`, `libnetfilter_queue` и `libz`. Настройки и пользовательские списки
+хранятся в `${XDG_DATA_HOME:-~/.local/share}/ZapretGUI`.
+
+На Linux доступны режимы «Весь трафик» и «Только списки», импорт совместимых
+BAT-профилей, перебор готовых стратегий, Ai DNS и Telegram Mode. Фильтрация
+по приложениям и генерация адаптивных стратегий доступны на Windows. Кнопка
+обновления на Linux синхронизирует списки. Приложение и ядро обновляются
+при установке новой сборки.
+
+Запуск из исходников с Python 3.10 и новее
+
+```sh
+python -m pip install -r requirements.txt
+python EzUnBlock.py
+```
+
+Сборка релиза для текущей платформы
+
+```sh
+python -m pip install -r requirements-build.txt
+python "Build Release.py"
+```
+
+Linux-сборка и архив сохраняются в `dist_linux/`. Windows-сборка сохраняется
+в `dist/`.
+
 <div align="center">
    
 ## [Ru](#rus) | [En](#eng)

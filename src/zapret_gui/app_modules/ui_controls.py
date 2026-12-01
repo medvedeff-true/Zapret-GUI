@@ -1301,7 +1301,8 @@ class TrafficModeSelector(QWidget):
 
     currentChanged = pyqtSignal(int)
 
-    def __init__(self, labels: list[str] | tuple[str, ...] | None = None, parent=None, *, vertical=False):
+    def __init__(self, labels: list[str] | tuple[str, ...] | None = None, parent=None, *,
+                 vertical=False, applications_available=True):
         super().__init__(parent)
         self._labels = tuple(labels or ("Весь трафик", "Приложения", "Только списки"))
         if len(self._labels) != 3:
@@ -1310,6 +1311,7 @@ class TrafficModeSelector(QWidget):
         self._position = 0.0
         self._hovered = False
         self._vertical = vertical
+        self._applications_available = applications_available
         if vertical:
             self.setFixedSize(32, 90)
         else:
@@ -1337,6 +1339,7 @@ class TrafficModeSelector(QWidget):
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             button.setAccessibleName(label)
             button.setToolTip(label)
+            button.setEnabled(index != 1 or applications_available)
             button.clicked.connect(lambda _checked=False, i=index: self.setCurrentIndex(i))
             button.setStyleSheet("""
                 QPushButton {
@@ -1374,6 +1377,8 @@ class TrafficModeSelector(QWidget):
         except (TypeError, ValueError):
             index = 0
         index = max(0, min(2, index))
+        if index == 1 and not self._applications_available and emit:
+            return
         changed = index != self._index
         self._index = index
         if animated:
@@ -1409,6 +1414,8 @@ class TrafficModeSelector(QWidget):
                 target = self._index + 1
             else:
                 target = (self._index + 1) % 3
+            if target == 1 and not self._applications_available:
+                target = 2 if self._index == 0 else 0
             self.setCurrentIndex(target)
             event.accept()
             return

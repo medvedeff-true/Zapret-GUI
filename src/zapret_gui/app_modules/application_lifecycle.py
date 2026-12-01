@@ -179,7 +179,12 @@ def _install_single_instance_activation_listener(
     app: QApplication,
     window: "MainWindow",
 ) -> None:
-    """Poll the named event on Qt's thread and restore the tray window safely."""
+    """Listen for activation requests on Qt's main thread."""
+    if IS_LINUX:
+        app._zapret_window = window
+        if getattr(app, "_zapret_activate_pending", False):
+            QTimer.singleShot(0, window._restore_from_external_activation)
+        return
     handle = int(getattr(app, "_zapret_single_instance_activate_event", 0) or 0)
     if not handle or not sys.platform.startswith("win"):
         return
@@ -240,7 +245,52 @@ def _notify_existing_instance_to_activate(retries: int = 8) -> bool:
     return False
 
 
+def _handle_linux_instance(app: QApplication) -> bool:
+    root = Path(APP_DIR).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(root / ".instance.lock"))
+    lock.setStaleLockTime(0)
+    identity = hashlib.sha256(os.fsencode(root)).hexdigest()[:24]
+    name = f"zapret-gui-{os.getuid()}-{identity}"
+    if not lock.tryLock():
+        if not _was_started_by_autostart():
+            client = QLocalSocket()
+            for _ in range(10):
+                client.connectToServer(name)
+                if client.waitForConnected(100):
+                    client.disconnectFromServer()
+                    break
+                time.sleep(0.05)
+        return False
+
+    server = QLocalServer(app)
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+    QLocalServer.removeServer(name)
+    if not server.listen(name):
+        _startup_log.warning("Could not listen for activation: %s", server.errorString())
+
+    def activate():
+        while server.hasPendingConnections():
+            socket = server.nextPendingConnection()
+            socket.disconnectFromServer()
+            socket.deleteLater()
+        window = getattr(app, "_zapret_window", None)
+        if window is None:
+            app._zapret_activate_pending = True
+        else:
+            window._restore_from_external_activation()
+
+    server.newConnection.connect(activate)
+    app._zapret_instance_lock = lock
+    app._zapret_instance_server = server
+    app.aboutToQuit.connect(server.close)
+    app.aboutToQuit.connect(lock.unlock)
+    return True
+
+
 def _handle_existing_instance_before_start(app: QApplication) -> bool:
+    if IS_LINUX:
+        return _handle_linux_instance(app)
     acquired, handle, _error = _try_acquire_single_instance_lock()
     _startup_log.info("Single-instance acquired=%s detail=%s", acquired, _error)
     if acquired:
@@ -396,7 +446,7 @@ def main():
         app.commitDataRequest.connect(win._handle_system_shutdown_request)
     except Exception:
         pass
-    icon_path = os.path.join(APP_DIR, 'flags', 'z.ico')
+    icon_path = os.path.join(APP_DIR, 'flags', 'Z.ico')
     if os.path.exists(icon_path):
         app.setWindowIcon(QIcon(icon_path))
     exit_code = app.exec()

@@ -12,8 +12,12 @@ from zapret_gui.traffic_modes import (
     settings_bool as _traffic_settings_bool,
     settings_mode as _traffic_settings_mode,
     APPLICATION_MODE_UNAVAILABLE_REASON,
-    application_mode_available,
+    application_mode_available as _windows_application_mode_available,
 )
+
+def application_mode_available(core_bin) -> bool:
+    return not IS_LINUX and _windows_application_mode_available(core_bin)
+
 
 # Application-wide settings and bundled runtime paths.
 APP_DIR = _app_dir_from_cli_or_default()
@@ -51,7 +55,7 @@ FLOWSEAL_LIST_FILES = (
 
 GAMING_LISTS_REPO = "medvedeff-true/ru-gaming-blocklist"
 GAMING_LISTS_API_URL = f"https://api.github.com/repos/{GAMING_LISTS_REPO}/contents/"
-GUI_REPO = "medvedeff-true/Zapret-GUI"
+GUI_REPO = "cloudyysouljah/Zapret-GUI"
 GUI_RELEASES_URL = f"https://github.com/{GUI_REPO}/releases"
 GUI_SKIPPED_UPDATE_KEY = "gui_update/skipped_version"
 GUI_UPDATE_STARTUP_LAST_CHECK_KEY = "gui_update/startup_last_check"
@@ -348,7 +352,7 @@ DNS_MALW_ADDITIONAL_MIRROR_URLS = (
     "https://gcore.jsdelivr.net/gh/AvenCores/Goida-AI-Unlocker@main/additional_hosts.py",
     "https://fastly.jsdelivr.net/gh/AvenCores/Goida-AI-Unlocker@main/additional_hosts.py",
 )
-DNS_MALW_HOSTS_PATH = r"C:\Windows\System32\drivers\etc\hosts"
+DNS_MALW_HOSTS_PATH = "/etc/hosts" if IS_LINUX else r"C:\Windows\System32\drivers\etc\hosts"
 DNS_MALW_HOSTS_BACKUP_PATH = os.path.join(APP_DIR, "dns_malw_hosts_backup.txt")
 DNS_MALW_HOSTS_CACHE_PATH = os.path.join(APP_DIR, "dns_malw_hosts_cache.txt")
 DNS_MALW_HOSTS_LAST_GOOD_PATH = os.path.join(APP_DIR, "dns_malw_hosts_last_good.txt")
