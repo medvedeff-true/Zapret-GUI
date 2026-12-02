@@ -12,7 +12,7 @@
 
 > [!Caution]
 >
-> #### У меня нет youtube каналов, я не заливаю ZapretGUI на форумы или файлообменники. Программа распространяется **только на [GitHub](https://github.com/medvedeff-true/Zapret-GUI/releases) и в моём [Boosty](https://boosty.to/medvedeff)**. Не качайте ZapretGUI с других сайтов, это могут быть вирусные сборки.
+> #### У меня нет youtube каналов, я не заливаю ZapretGUI на форумы или файлообменники. Программа распространяется **только на [GitHub](https://github.com/medvedeff-true/Zapret-GUI/releases)**. Не качайте ZapretGUI с других сайтов, это могут быть вирусные сборки.
 
 <img width="1390" height="697" alt="promo0" src="https://github.com/user-attachments/assets/1d7111aa-963b-4c02-b6df-28498bd8962d" />
 
