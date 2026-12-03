@@ -1,0 +1,12 @@
+Package: zapret-gui
+Version: @VERSION@-1
+Architecture: amd64
+Maintainer: Zapret GUI <noreply@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: python3 (>= 3.11), python3-pyqt6, nftables, pkexec | policykit-1, systemd, libnetfilter-queue1, libnfnetlink0, libmnl0, zlib1g
+Section: net
+Priority: optional
+Homepage: https://github.com/medvedeff-true/Zapret-GUI
+Description: Graphical front-end for zapret DPI bypass (nfqws)
+ Zapret GUI runs zapret's nfqws with the bundled Flowseal strategies,
+ manages user host/IP lists, Game Filter, autostart and Telegram mode.

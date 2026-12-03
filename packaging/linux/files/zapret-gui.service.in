@@ -1,0 +1,14 @@
+[Unit]
+Description=Zapret GUI bypass (nfqws)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=@HELPER@ run
+ExecStopPost=@HELPER@ cleanup
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

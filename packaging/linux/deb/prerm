@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    systemctl disable --now zapret-gui.service >/dev/null 2>&1 || true
+    nft delete table inet zapretgui >/dev/null 2>&1 || true
+    /usr/libexec/zapret-gui/zapret-gui-helper ai-dns-remove >/dev/null 2>&1 || true
+fi
+exit 0

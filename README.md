@@ -167,6 +167,28 @@
 
 > ⚠️ Если Windows выдаёт предупреждение, нажмите **Подробнее → Всё равно запустить**
 
+### 🐧 Linux
+
+Linux-версия — отдельное лёгкое приложение с рабочим ядром: выбор стратегии, включение/выключение обхода, Game Filter, автозапуск при загрузке, пользовательские списки доменов и IP, Telegram-режим, AI DNS и значок в трее. Обход работает через `nfqws` (zapret) и nftables как служба systemd; пароль администратора спрашивается через polkit только при изменении настроек.
+
+| Дистрибутив | Файл | Установка |
+|---|---|---|
+| Fedora 40+ | `zapret-gui-<версия>-1.x86_64.rpm` | `sudo dnf install ./zapret-gui-*.x86_64.rpm` |
+| openSUSE Tumbleweed | `zapret-gui-<версия>-1.suse.x86_64.rpm` | `sudo zypper install --allow-unsigned-rpm ./zapret-gui-*.suse.x86_64.rpm` |
+| Debian 12+, Ubuntu 24.04+, Mint 22+ | `zapret-gui_<версия>-1_amd64.deb` | `sudo apt install ./zapret-gui_*_amd64.deb` |
+| Arch, Manjaro, EndeavourOS | `zapret-gui-<версия>-1-x86_64.pkg.tar.zst` | `sudo pacman -U zapret-gui-*.pkg.tar.zst` |
+| Любой другой (в т.ч. Ubuntu 22.04 / Mint 21) | `ZapretGUI-<версия>-x86_64.AppImage` | `chmod +x ZapretGUI-*.AppImage && ./ZapretGUI-*.AppImage` |
+
+AppImage при первом включении предлагает установить системные компоненты (~150 МБ в `/opt/zapret-gui-appimage`); удалить их можно кнопкой «Удалить системные компоненты». Для AppImage в системе должны быть `systemd`, `polkit` и `nftables`.
+
+**Подбор стратегии**: кнопка «Подобрать стратегию…» по очереди проверяет все стратегии на сайтах из `utils/targets.txt` (Discord, YouTube, Google, Cloudflare; TLS 1.2 и 1.3) и предлагает применить лучшую — с наибольшим числом успешных проверок и наименьшей задержкой. Дополнительно (флажок, включён по умолчанию) проверяется «заморозка» соединений к зарубежным хостингам после 16–20 КБ по набору [dpi-checkers](https://github.com/hyperion-cs/dpi-checkers). Занимает 2–3 минуты (с DPI-проверкой ~5–6), на это время обход выключается.
+
+**AI DNS** (ChatGPT, Gemini, AI Studio, Claude, Copilot, Grok, Perplexity и др.) подбирает рабочие relay-серверы так же, как в Windows-версии, и записывает их отдельным блоком в `/etc/hosts`; при выключении или удалении пакета блок убирается.
+
+Пока **нет** в Linux-версии: режим «выбранные приложения», смена системного DNS, правка hosts (кроме AI DNS), адаптивный подбор стратегий нового поколения, автообновления, режим «только списки».
+
+Сборка пакетов (нужен `podman`): `python3 tools/build_linux.py all` — результат в `dist/linux/`.
+
 ---
 
 ## 🚀 Как пользоваться
@@ -726,6 +748,28 @@ No installation required. Just:
 2. Run `Zapret_GUI.exe` (optionally as administrator)
 
 > ⚠️ If Windows warns you, click **More info → Run anyway**
+
+### 🐧 Linux
+
+The Linux edition is a separate lightweight app with the working core: strategy selection, bypass on/off, Game Filter, start on boot, user domain and IP lists, Telegram mode, AI DNS and a tray icon. The bypass runs `nfqws` (zapret) with nftables as a systemd service; polkit asks for the administrator password only when settings change.
+
+| Distribution | File | Install |
+|---|---|---|
+| Fedora 40+ | `zapret-gui-<version>-1.x86_64.rpm` | `sudo dnf install ./zapret-gui-*.x86_64.rpm` |
+| openSUSE Tumbleweed | `zapret-gui-<version>-1.suse.x86_64.rpm` | `sudo zypper install --allow-unsigned-rpm ./zapret-gui-*.suse.x86_64.rpm` |
+| Debian 12+, Ubuntu 24.04+, Mint 22+ | `zapret-gui_<version>-1_amd64.deb` | `sudo apt install ./zapret-gui_*_amd64.deb` |
+| Arch, Manjaro, EndeavourOS | `zapret-gui-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U zapret-gui-*.pkg.tar.zst` |
+| Anything else (incl. Ubuntu 22.04 / Mint 21) | `ZapretGUI-<version>-x86_64.AppImage` | `chmod +x ZapretGUI-*.AppImage && ./ZapretGUI-*.AppImage` |
+
+On first enable the AppImage offers to install its system components (~150 MB in `/opt/zapret-gui-appimage`); remove them with the "Remove system components" button. The AppImage needs `systemd`, `polkit` and `nftables` on the host.
+
+**Strategy search**: "Find best strategy…" tries every strategy against the sites in `utils/targets.txt` (Discord, YouTube, Google, Cloudflare; TLS 1.2 and 1.3) and offers to apply the best one — most successful checks, then lowest latency. Optionally (on by default) it also checks for connections to foreign hosting freezing after 16–20 KB, using the [dpi-checkers](https://github.com/hyperion-cs/dpi-checkers) suite. Takes 2–3 minutes (~5–6 with the DPI check); the bypass is paused meanwhile.
+
+**AI DNS** (ChatGPT, Gemini, AI Studio, Claude, Copilot, Grok, Perplexity and more) picks working relays the same way as the Windows edition and writes them as a separate block in `/etc/hosts`; the block is removed when you turn it off or uninstall the package.
+
+**Not yet** in the Linux edition: per-application mode, system DNS switching, hosts editing (besides AI DNS), next-generation adaptive strategy search, auto-updates, "lists only" mode.
+
+Building packages (needs `podman`): `python3 tools/build_linux.py all` — output goes to `dist/linux/`.
 
 ---
 

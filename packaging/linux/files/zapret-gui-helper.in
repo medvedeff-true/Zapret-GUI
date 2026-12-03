@@ -1,0 +1,6 @@
+#!@PYTHON@ -IB
+# Root helper for Zapret GUI. Only root-owned paths are put on sys.path.
+import sys
+sys.path[:0] = ["@SHAREDIR@/vendor", "@SHAREDIR@"]
+from zapret_gui_linux.helper import main
+sys.exit(main(sys.argv[1:]))
